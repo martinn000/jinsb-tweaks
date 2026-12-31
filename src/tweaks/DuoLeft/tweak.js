@@ -33,6 +33,9 @@
 //   * UIView animations are applied immediately (ideas block arguments are
 //     not accepted by the script bridge).
 //   * "tapWindow" is exposed as a switch (off by default).
+//   * "compactCluster" (off by default) scales the status cluster to half and
+//     puts it at the very top, to the left of the camera hole, on the cover
+//     display. It stays there whichever side the other controls use.
 
 const DL_LEFT = 2;          // UIRectEdgeLeft; also the bar position "leading"
 const DL_RIGHT = 8;         // UIRectEdgeRight
@@ -41,6 +44,7 @@ const DL_HIDDEN = 2;        // iconManagerContentVisibility
 const DL_CLUSTER = 88.0;    // width of the cluster on the cover display
 const DL_AXIS = 7.7;        // the cluster's box is mirrored; visible part stands 3.8 pt beside the middle
 const DL_EDGE = 16.0;       // width of the window that takes the taps
+const DL_COMPACT_GAP = 4.0; // space between the compact cluster and the camera hole
 const STATE_ENDED = 3;      // UIGestureRecognizerStateEnded
 const ZERO_RECT = [0, 0, 0, 0];
 
@@ -53,6 +57,7 @@ const DEFAULTS = {
   clusterX: 0,
   islandX: 0,
   tapWindow: false,
+  compactCluster: false,
 };
 
 // ---------------- small helpers ----------------
@@ -148,6 +153,8 @@ let dlLastSide = -1;
 const knownAppHandles = [];
 const knownAppBars = [];
 const madeResolvers = {};
+const compactStates = [];       // { key: cluster view, stock: CGAffineTransform, compact: bool }
+let compactTouched = false;
 let appClusterKept = 0;
 
 function dlLeft() {
@@ -225,17 +232,160 @@ function dlLeftNow(scene) {
   } catch (e) { fail("left now", e); return false; }
 }
 
+// ---------------- compact status cluster ----------------
+// Half-size status cluster at the very top, to the left of the camera hole.
+// The full-size cluster's frame stays managed by SpringBoard; we only scale
+// the foreground view (the cluster itself) and move the otherwise untouched
+// bounds origin of the view around it, like the original's mirroring does.
+function dlClusterViews(bar) {
+  let inner = bar;
+  if (!bar.respondsToSelector_("foregroundView")) {
+    const subs = bar.subviews();
+    inner = subs && subs.length ? subs[0] : null;
+  }
+  let cluster = null;
+  if (inner && inner.respondsToSelector_("foregroundView")) cluster = inner.foregroundView();
+  return { inner: inner, cluster: cluster };
+}
+
+function dlTransformOf(view) {
+  try {
+    const t = view.transform();
+    if (t && t.length >= 6) {
+      return [Number(t[0]), Number(t[1]), Number(t[2]), Number(t[3]), Number(t[4]), Number(t[5])];
+    }
+  } catch (e) {}
+  return [1, 0, 0, 1, 0, 0];
+}
+
+function dlSameTransform(a, b) {
+  for (let i = 0; i < 6; i++) if (Math.abs(a[i] - b[i]) > 0.0001) return false;
+  return true;
+}
+
+function dlScaledTransform(t, s) {
+  // CGAffineTransformScale(t, s, s)
+  return [t[0] * s, t[1] * s, t[2] * s, t[3] * s, t[4], t[5]];
+}
+
+function dlCompactState(cluster) {
+  const kept = pairFind(compactStates, cluster);
+  if (kept) return kept;
+  if (compactStates.length >= 32) {
+    const old = compactStates.shift();
+    if (old && old.compact) {
+      try { old.key.call("setTransform:", old.stock); } catch (e) {}
+    }
+  }
+  const state = {
+    key: cluster,
+    stock: dlTransformOf(cluster),
+    compact: false,
+  };
+  compactStates.push(state);
+  return state;
+}
+
+function dlFindCompactState(cluster) {
+  if (!cluster) return null;
+  for (let i = 0; i < compactStates.length; i++) {
+    if (same(compactStates[i].key, cluster)) return compactStates[i];
+  }
+  return null;
+}
+
+function dlRestoreCompactCluster(cluster) {
+  const state = dlFindCompactState(cluster);
+  if (!state || !state.compact) return;
+  try { cluster.call("setTransform:", state.stock); } catch (e) {}
+  state.compact = false;
+}
+
+function dlRestoreAllCompact() {
+  for (let i = 0; i < compactStates.length; i++) {
+    const state = compactStates[i];
+    if (!state.compact) continue;
+    try { state.key.call("setTransform:", state.stock); } catch (e) {}
+    state.compact = false;
+  }
+}
+
+function dlClusterOnCover(bar, size, scene) {
+  if (scene) return dlIsCover(scene);
+  return dlCoverW > 0 && Math.abs(size[0] - dlCoverW) < 0.5 && Math.abs(size[1] - dlCoverH) < 0.5;
+}
+
+// Returns true when the compact placement handled this cluster (so the normal
+// side-mirroring must not run). scene may be null for a not-yet-attached app
+// status bar; the cover display is then recognised by its size.
+function dlCompactCluster(bar, around, scene, size) {
+  if (!dlEnabled || !prefBool("compactCluster")) {
+    dlRestoreAllCompact();
+    return false;
+  }
+  if (!dlClusterOnCover(bar, size, scene)) {
+    const pair0 = dlClusterViews(bar);
+    if (pair0.cluster) dlRestoreCompactCluster(pair0.cluster);
+    return false;
+  }
+  if (!upright(size)) {
+    const pair1 = dlClusterViews(bar);
+    if (pair1.cluster) dlRestoreCompactCluster(pair1.cluster);
+    return false;
+  }
+  const pair = dlClusterViews(bar);
+  const cluster = pair.cluster;
+  if (!cluster) return true;        // not laid out yet: leave it stock until it is
+  const coverScene = scene || dlCoverScene;
+  if (!coverScene) return false;
+  const camera = dlCamera(coverScene);
+  if (rectEmpty(camera)) return false;
+
+  const state = dlCompactState(cluster);
+  const wasCompact = state.compact;
+  const wanted = dlScaledTransform(state.stock, 0.5);
+  try {
+    if (!dlSameTransform(dlTransformOf(cluster), wanted)) cluster.call("setTransform:", wanted);
+  } catch (e) { fail("compact transform", e); }
+  state.compact = true;
+  compactTouched = true;
+
+  try {
+    const cb = cluster.bounds();
+    let f = cluster.call("convertRect:toView:", cb, around);
+    f = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
+    const width = f[2], height = f[3];
+    if (!(width > 0) || !(height > 0)) return true;
+    let targetX = Number(camera[0]) - DL_COMPACT_GAP - width + prefNum("clusterX");
+    const maxX = Math.max(0, dlCoverW - width);
+    if (targetX < 0) targetX = 0;
+    if (targetX > maxX) targetX = maxX;
+    const targetY = 0;              // very top of the cover display
+    const ab = around.bounds();
+    const ox = f[0] - targetX;
+    const oy = f[1] - targetY;
+    if (Math.abs(Number(ab[0]) - ox) > 0.25 || Math.abs(Number(ab[1]) - oy) > 0.25) {
+      around.call("setBounds:", [ox, oy, Number(ab[2]), Number(ab[3])]);
+      if (!wasCompact) {
+        note("status cluster compacted at the top left of the camera");
+      }
+    } else if (!wasCompact) {
+      note("status cluster compacted at the top left of the camera");
+    }
+  } catch (e) { fail("compact position", e); }
+  return true;
+}
+
 // ---------------- shifting views ----------------
-// Everything inside the view is drawn dx points further to the right (0 = as
+// Everything inside the view is drawn dx right and dy down (0 = as
 // SpringBoard has it). keep is kept for parity with the original signature.
-function dlShift(view, dx, keep) {
+function dlShift(view, dx, dy, keep) {
   if (!view) return false;
   try {
     const b = view.bounds();
-    if (Math.abs(Number(b[0]) + dx) < 0.5) return false;
-    const out = [Number(b[0]), Number(b[1]), Number(b[2]), Number(b[3])];
-    out[0] = -dx;
-    view.call("setBounds:", out);
+    const ox = -dx, oy = -dy;
+    if (Math.abs(Number(b[0]) - ox) < 0.5 && Math.abs(Number(b[1]) - oy) < 0.5) return false;
+    view.call("setBounds:", [ox, oy, Number(b[2]), Number(b[3])]);
     return true;
   } catch (e) { fail("shift", e); return false; }
 }
@@ -259,7 +409,7 @@ function dlIsland(island) {
     if (!around) return;
     const ab = around.bounds();
     const was = Math.abs(Number(ab[0])) > 0.001;
-    if (!dlShift(around, dx, true)) return;
+    if (!dlShift(around, dx, 0, true)) return;
     if (was !== (dx !== 0)) {
       view.setNeedsLayout();
       whenGone(view, "setNeedsLayout", 0);
@@ -300,8 +450,10 @@ function dlCluster(win) {
     if (!around) return;
     const ab = around.bounds();
     const size = [Number(ab[2]), Number(ab[3])];
-    const dx = upright(size) && dlLeftNow(win.windowScene()) ? dlClusterShift(bar, around) : 0;
-    if (dlShift(around, dx, true)) note("status cluster moved by " + fmt(dx) + " pt");
+    const scene = win.windowScene();
+    if (dlCompactCluster(bar, around, scene, size)) return;
+    const dx = upright(size) && dlLeftNow(scene) ? dlClusterShift(bar, around) : 0;
+    if (dlShift(around, dx, 0, true)) note("status cluster moved by " + fmt(dx) + " pt");
   } catch (e) { fail("cluster", e); }
 }
 
@@ -379,14 +531,23 @@ function dlMirrored(f) {
 
 function dlAppCluster(bar) {
   if (!bar) return;
-  if (dlEnabled && knownAppBars.length < 64) knownAppBars.push(bar);   // to restore the bounds on switch-off
+  if (dlEnabled && knownAppBars.length < 24 && !inList(knownAppBars, bar)) {
+    knownAppBars.push(bar);                 // to re-apply compact mode / restore on switch-off
+  }
   const around = bar.superview();
   if (!around) return;
   const ab = around.bounds();
   const size = [Number(ab[2]), Number(ab[3])];
-  const dx = dlApps() && upright(size) && dlOnCover(bar, size) ? dlClusterShift(bar, around) : 0;
-  if (!dlShift(around, dx, appClusterKept < 60)) return;
+  let scene = null;
+  try {
+    const w = bar.window();
+    scene = w ? w.windowScene() : null;
+  } catch (e) {}
+  if (dlCompactCluster(bar, around, scene, size)) return;
+  const dx = dlApps() && upright(size) && dlClusterOnCover(bar, size, scene) ? dlClusterShift(bar, around) : 0;
+  if (!dlShift(around, dx, 0, appClusterKept < 60)) return;
   if (appClusterKept++ < 60) note("an app's status cluster moved by " + fmt(dx) + " pt");
+  if (prefBool("compactCluster")) return;
   let inner = bar;
   if (!bar.respondsToSelector_("avoidanceFrame")) {
     const subs = bar.subviews();
@@ -655,6 +816,12 @@ function dlApply(tell) {
   }
 
   if (!turned) dlPlace(false);
+  if (prefBool("compactCluster") || compactTouched) {
+    for (let i = 0; i < knownAppBars.length; i++) {
+      try { dlAppCluster(knownAppBars[i]); } catch (e) {}
+    }
+    if (!prefBool("compactCluster")) compactTouched = false;
+  }
   dlGesture();
   dlCatchTap();
 
@@ -671,6 +838,8 @@ function dlCleanup() {
   dlEnabled = false;
   dlHeld = null;
   dlHeldUntil = 0;
+  dlRestoreAllCompact();
+  compactTouched = false;
   try { dlPlace(false); } catch (e) {}
   try {
     for (let i = 0; i < knownAppBars.length; i++) {
@@ -783,7 +952,8 @@ hook("SBSystemApertureViewController", "_magiciansCurtainFrame", (self, orig) =>
 hook("SBControlCenterController", "_trailingStatusBarRegionAnchorsToRightEdge", (self, orig) => {
   const right = !!orig();
   try {
-    if (right && dlLeftNow(self._windowScene())) return false;
+    // With the compact cluster beside the camera it stays on the right side.
+    if (right && !prefBool("compactCluster") && dlLeftNow(self._windowScene())) return false;
   } catch (e) { fail("control center", e); }
   return right;
 });
@@ -804,7 +974,9 @@ hook("SBWindowSceneStatusBarManager", "setAvoidanceFrame:reason:statusBar:animat
       const maxX = arr[0] + arr[2];
       const sbw = self.statusBarWindow();
       const scene = sbw ? sbw.windowScene() : null;
-      if (arr[2] > 0 && maxX < 300 && dlIsCover(scene)) arr[0] = dlCoverW - maxX;
+      if (!prefBool("compactCluster") && arr[2] > 0 && maxX < 300 && dlIsCover(scene)) {
+        arr[0] = dlCoverW - maxX;
+      }
     } catch (e) { fail("avoidance", e); }
     orig(arr, reason, bar, settings, options);
   });
@@ -896,7 +1068,8 @@ hook("SBSceneRegionsUpdater", "_statusBarOcclusionFrame", (self, orig) => {
   const f = orig();
   try {
     const scene = self.windowScene();
-    if (dlApps() && dlCoverW > 0 && f[2] > 0 && f[2] < 140 &&
+    // The compact cluster is near the camera on the right, not at the left edge.
+    if (!prefBool("compactCluster") && dlApps() && dlCoverW > 0 && f[2] > 0 && f[2] < 140 &&
         f[0] > dlCoverW / 2 && Math.abs((f[0] + f[2]) - dlCoverW) < 1 && dlIsCover(scene)) {
       const out = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
       out[0] = dlCoverW - (out[0] + out[2]);
