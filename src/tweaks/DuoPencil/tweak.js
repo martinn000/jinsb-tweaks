@@ -31,6 +31,45 @@ if (!cls("UIDevice")) {
   log("DuoPencil: UIDevice is not available");
 } else if (hook("UIDevice", "userInterfaceIdiom", (self, orig) => 1)) {
   log("DuoPencil ready on iOS " + device.system + " (" + device.model + "): Apple Pencil (USB-C) pairing enabled");
+  try {
+    const dev = cls("UIDevice").currentDevice();
+    if (dev) log("DuoPencil: UIDevice idiom now " + dev.userInterfaceIdiom() + " (1 = pad)");
+  } catch (e) {
+    log("DuoPencil: idiom check: " + e);
+  }
+
+  // Diagnostic hooks only: they log attach/detach callbacks and pass the call through unchanged.
+  // Swift class names in the ObjC runtime carry the module prefix.
+  function findClass(shortName, mangledName) {
+    if (cls(shortName)) return shortName;
+    if (cls(mangledName)) return mangledName;
+    return null;
+  }
+  const coordinator = findClass("PencilPairingCoordinator", "_TtC18PencilPairingAngel24PencilPairingCoordinator");
+  if (coordinator) {
+    const ok = hook(coordinator, "blePairing:accessoryAttached:blePairingUUID:accInfoDict:supportedPairTypes:",
+      (self, orig, ...args) => {
+        log("DuoPencil: PencilPairingCoordinator blePairing:accessoryAttached:...");
+        return orig(...args);
+      });
+    log("DuoPencil: coordinator attach hook " + (ok ? "installed" : "failed") + " (" + coordinator + ")");
+  } else {
+    log("DuoPencil: PencilPairingCoordinator class not found");
+  }
+  const server = findClass("PencilPairingServer", "_TtC18PencilPairingAngel19PencilPairingServer");
+  if (server) {
+    const a = hook(server, "accessoryDidAttach", (self, orig) => {
+      log("DuoPencil: PencilPairingServer accessoryDidAttach");
+      return orig();
+    });
+    const d = hook(server, "accessoryDidDetach", (self, orig) => {
+      log("DuoPencil: PencilPairingServer accessoryDidDetach");
+      return orig();
+    });
+    log("DuoPencil: server attach/detach hooks " + (a ? "installed" : "failed") + "/" + (d ? "installed" : "failed") + " (" + server + ")");
+  } else {
+    log("DuoPencil: PencilPairingServer class not found");
+  }
 } else {
   log("DuoPencil: could not hook -[UIDevice userInterfaceIdiom]");
 }

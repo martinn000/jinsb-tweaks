@@ -40,14 +40,14 @@
   {
    "id": "com.martinn000.duopencil",
    "name": "DuoPencil",
-   "version": "1.0.1",
+   "version": "1.0.2",
    "author": "martinn000",
    "description": "iPhone Duo only. Lets Apple Pencil (USB-C) pair on iOS 27.1, where Apple only enabled it in iOS 27.2. Runs inside the hidden PencilPairing app.",
    "section": "Hardware",
    "only": "duo",
    "app": "com.apple.pencil.pairing.app",
-   "file": "packages/com.martinn000.duopencil-1.0.1.json",
-   "sha256": "585f1e655227a04ed1b347bc70884d38c5fcf42edcc67c35c1e98a15cad53601",
+   "file": "packages/com.martinn000.duopencil-1.0.2.json",
+   "sha256": "c5b76a1cd58c2032756aa0f5f6f64cd3cdd1d013d2785d1155494b7411d7f9e7",
    "icon": "icons/com.martinn000.duopencil.png"
   },
   {
