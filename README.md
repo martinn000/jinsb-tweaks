@@ -73,8 +73,9 @@ iPhone Duo only (`"only": "duo"`; jinsb offers it only on that device). iOS 27.1
 
 - `-[CSFocusQuickAction showsButton]` is hooked to return YES, so CoverSheet's own quick-actions button stays visible with its fallback Focus symbol even when no Focus is active.
 - `-[CSQuickActionsViewController _validateActions]` is hooked to create a `CSFocusQuickAction` with `initWithFocusMode:nil delegate:controller` and store it in the controller's `_focusAction` ivar through KVC if CoverSheet has not created one yet; the original `_validateActions` then passes it to `CSQuickActionsView -setFocusAction:` and builds the button with its native layout, slot and glass background.
-- Tapping the button still goes through CoverSheet's own Focus picker/toggle; Focus state and other Lock Screen controls are untouched. On builds without `CSFocusQuickAction` the hooks are skipped cleanly.
-- 1.0.0 also forced `retainsFocusButtonInAOD` to YES. That sent `CSQuickActionsView -_applyFocusButtonMaterial` down the AOD-material path, which called `setHidesBackground:YES` on the button; the Lock Screen therefore showed only the bare moon glyph floating over the bottom quick actions. 1.1.0 removes those AOD hooks, leaving the native glass background and slot intact.
+- `-[CSQuickActionsViewController presentFocusPicker]` is hooked. With an active Focus (or one switched off earlier on the Lock Screen), the original method runs and toggles it off/on as before. With no Focus on record, the original method returns silently, so the tweak posts `[CSAction actionWithType:12]` to `-[CSCoverSheetViewController handleAction:fromSender:]` — the same action path CoverSheet uses for the native Focus activity picker — so tapping the idle button lets the user choose and turn on a Focus mode. Focus state and other Lock Screen controls are untouched. On builds without `CSFocusQuickAction` the hooks are skipped cleanly.
+- 1.0.0 also forced `retainsFocusButtonInAOD` to YES. That sent `CSQuickActionsView -_applyFocusButtonMaterial` down the AOD-material path, which called `setHidesBackground:YES` on the button; the Lock Screen therefore showed only the bare moon glyph floating over the bottom quick actions. 1.1.0 removed those AOD hooks, leaving the native glass background and slot intact.
+- 1.2.0 adds the idle-tap picker path so the always-visible button can turn a Focus mode on again.
 
 ### Fixes in 1.1.0
 
@@ -82,6 +83,7 @@ iPhone Duo only (`"only": "duo"`; jinsb offers it only on that device). iOS 27.1
 - CameraTorch now toggles the flashlight with no delay instead of waiting 0.45 s for a possible second click.
 - NoHomeBar 1.1.0: Lock Screen indicator views that were not returned through the hooked factories stayed visible (factory-marker check missed them). `setAlpha:` on the four home-indicator visual classes now clamps every instance to 0, and the delayed CoverSheet/MaterialKit hook retry window is extended from 30 s to 20 minutes.
 - AlwaysFocus 1.1.0: removed the forced `retainsFocusButtonInAOD` hooks that stripped the Focus button's glass background and left only the moon icon; the button now uses CoverSheet's native quick-action appearance.
+- AlwaysFocus 1.2.0: tapping the idle Focus button now posts CoverSheet's picker `CSAction` so the native Focus activity picker opens when no Focus mode is active (previously the button did nothing).
 
 ## Rebuilding the JSON
 

@@ -5,13 +5,13 @@
   {
    "id": "com.martinn000.alwaysfocus",
    "name": "AlwaysFocus",
-   "version": "1.1.0",
+   "version": "1.2.0",
    "author": "martinn000",
    "description": "Keeps the iPhone Duo Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active.",
    "section": "Lock Screen",
    "only": "duo",
-   "file": "packages/com.martinn000.alwaysfocus-1.1.0.json",
-   "sha256": "ce491d0c1393e78355b85fa68f3fadfd4d7da7e54c56b9df6fd8de8465ec14b6",
+   "file": "packages/com.martinn000.alwaysfocus-1.2.0.json",
+   "sha256": "c5690d6d99b5d687d20414d154f384a3c863d163ccdd66ed8f9debe8410fedde",
    "icon": "icons/com.martinn000.alwaysfocus.png"
   },
   {

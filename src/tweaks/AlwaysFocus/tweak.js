@@ -15,21 +15,29 @@
 //   * hooks -[CSQuickActionsViewController _validateActions] to create a
 //     CSFocusQuickAction with focusMode nil if CoverSheet has not created one
 //     yet (initWithFocusMode:delegate: with nil is accepted by the class, and
-//     its symbolName/selectedSymbolName have nil fallbacks).
+//     its symbolName/selectedSymbolName have nil fallbacks);
+//   * hooks -[CSQuickActionsViewController presentFocusPicker]: when there is
+//     no active (or just toggled-off) Focus mode, CoverSheet's own
+//     presentFocusPicker does nothing. In that case the tweak posts
+//     [CSAction actionWithType:12] to the cover sheet controller through
+//     -[CSCoverSheetViewController handleAction:fromSender:], which is the
+//     path CoverSheet itself uses to present the native Focus activity picker.
+//     With an active Focus (or one switched off on the Lock Screen), the
+//     original method still runs and toggles it off/on.
 //
 // 1.0.0 also forced retainsFocusButtonInAOD to YES. That made
 // CSQuickActionsView -_applyFocusButtonMaterial call setHidesBackground:YES on
 // the button (the AOD material setting), so on the Lock Screen the glass
 // background disappeared and only the moon glyph floated over the bottom
-// controls. 1.1.0 leaves the native AOD material/focus-button retention logic
-// alone, so the button keeps its native glass background and slot.
+// controls. 1.1.0 removed those hooks and restored the native material.
 //
-// Everything hooked here is CoverSheet UI on SpringBoard's main thread. No
-// focus behavior, DND state, safe areas, or other lock-screen buttons are
-// changed; tapping the button still uses CoverSheet's own Focus actions.
+// Everything hooked here is CoverSheet UI on SpringBoard's main thread. Focus
+// state and other lock-screen buttons are untouched; the picker and Focus
+// toggling remain CoverSheet's own implementation.
 
 const FOCUS_ACTION = "CSFocusQuickAction";
 const CONTROLLER = "CSQuickActionsViewController";
+const PICKER_ACTION_TYPE = 12;    // CSAction type used by presentFocusPicker's picker path
 
 let created = [];                 // keep injected actions alive for the JS side too
 
@@ -50,6 +58,21 @@ function ensureFocusAction(controller) {
   }
 }
 
+function presentFocusPicker(controller) {
+  try {
+    const actionClass = cls("CSAction");
+    const coverSheet = controller.valueForKey_("coverSheetViewController");
+    if (!actionClass || !coverSheet) return false;
+    const action = actionClass.actionWithType_(PICKER_ACTION_TYPE);
+    if (!action) return false;
+    coverSheet.handleAction_fromSender_(action, controller);
+    return true;
+  } catch (e) {
+    log("AlwaysFocus: Focus picker: " + e);
+    return false;
+  }
+}
+
 if (cls(FOCUS_ACTION) && cls(CONTROLLER)) {
   // Visible whether or not a Focus mode is currently active.
   hook(FOCUS_ACTION, "showsButton", (self, orig) => true);
@@ -60,6 +83,23 @@ if (cls(FOCUS_ACTION) && cls(CONTROLLER)) {
   hook(CONTROLLER, "_validateActions", (self, orig) => {
     ensureFocusAction(self);
     orig();
+  });
+
+  // Tapping the visible button with no Focus on record must still let the user
+  // turn a Focus mode on. CoverSheet's original toggles an existing (or
+  // locked-screen-toggled-off) Focus; with none it returns silently. Present
+  // the native Focus activity picker through CoverSheet's action handler.
+  hook(CONTROLLER, "presentFocusPicker", (self, orig) => {
+    let hasFocus = false;
+    try {
+      const action = self.valueForKey_("focusAction");
+      if (action) hasFocus = !!action.effectiveFocusMode();
+    } catch (e) {
+      log("AlwaysFocus: focus mode: " + e);
+    }
+    if (hasFocus) { orig(); return; }
+    presentFocusPicker(self);
+    return true;                   // do not let the engine call orig after the picker action
   });
 }
 
