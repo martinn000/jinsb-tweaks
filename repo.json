@@ -1,6 +1,6 @@
 {
  "name": "martinn000's jinsb tweaks",
- "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus, RotationLockFix and DuoLeft, ported as jinsb scripts. Sources are in the src folder.",
+ "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus, RotationLockFix, DuoLeft and DuoPencil, ported as jinsb scripts. Sources are in the src folder.",
  "packages": [
   {
    "id": "com.martinn000.alwaysfocus",
@@ -36,6 +36,19 @@
    "file": "packages/com.martinn000.duoleft-0.7.0.json",
    "sha256": "ae47c8c438741568abb4fe6aaf8745423e738e3d48e5f4da60e4b82669fb54f1",
    "icon": "icons/com.martinn000.duoleft.png"
+  },
+  {
+   "id": "com.martinn000.duopencil",
+   "name": "DuoPencil",
+   "version": "1.0.0",
+   "author": "martinn000",
+   "description": "iPhone Duo only. Lets Apple Pencil (USB-C) pair on iOS 27.1, where Apple only enabled it in iOS 27.2. Runs inside the hidden PencilPairing app.",
+   "section": "Hardware",
+   "only": "duo",
+   "app": "com.apple.pencil.pairing.app",
+   "file": "packages/com.martinn000.duopencil-1.0.0.json",
+   "sha256": "0c60b737e05d965f97cff3f934a54b61079ed5f410a1f9fdce364b62bb5724fd",
+   "icon": "icons/com.martinn000.duopencil.png"
   },
   {
    "id": "com.martinn000.freepip",

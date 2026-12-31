@@ -1,6 +1,6 @@
 # martinn000's jinsb tweaks
 
-A [jinsb](https://github.com/34306/jinsb) source with six tweaks:
+A [jinsb](https://github.com/34306/jinsb) source with seven tweaks:
 
 | tweak | id | what it does | original / reference |
 | --- | --- | --- | --- |
@@ -10,6 +10,7 @@ A [jinsb](https://github.com/34306/jinsb) source with six tweaks:
 | **AlwaysFocus** | `com.martinn000.alwaysfocus` | iPhone Duo only. Keeps the hidden Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active. | original by martinn000 (CoverSheet `CSFocusQuickAction`) |
 | **RotationLockFix** | `com.martinn000.rotationlockfix` | Fixes the iOS 27.1 Rotation Lock bug where some apps still rotate: when orientation lock is on, the locked orientation is enforced for app scenes and SpringBoard interface orientation. | original by martinn000 |
 | **DuoLeft** | `com.martinn000.duoleft` | iPhone Duo only. Moves the closed phone's dock, status cluster, home screen layout/widgets/App Library, Lock Screen quick actions and app controls to the left side. The Dynamic Island stays normal in all cases; the status cluster stays normal on the Home Screen and is hidden inside apps and on the Lock Screen. Double-tap the opposite edge to switch sides. | [elixss/DuoLeft](https://github.com/elixss/DuoLeft) (GPL-3.0) |
+| **DuoPencil** | `com.martinn000.duopencil` | iPhone Duo only. Lets Apple Pencil (USB-C) pair on iOS 27.1, where Apple only enabled it in iOS 27.2. Runs inside the hidden PencilPairing app (`com.apple.pencil.pairing.app`). | original by martinn000 |
 
 FreePIP, CameraTorch and DuoLeft are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
 
@@ -112,6 +113,29 @@ Differences from the original app tweak, because of the jinsb script API:
 - App-only pieces of DuoLeft (the Shortcuts “Switch Sides” action, update checker, in-app log/credits and restart-SpringBoard button) have no script equivalent and are not part of the port; switching sides from the script is the edge double-tap or the `Controls on the left` switch.
 - Hook names from the original's 27.2.1 source that were not present in the iOS 27.1 SpringBoard binary checked here (`_statusBarSingleTapped:` and `_trailingStatusBarRegionAnchorsToRightEdge` were not found) are skipped cleanly by jinsb's `hook()`, which logs the missing selector; the rest of the layout still applies. The port was written against the original 0.1.0-alpha.3 source and checked against iOS 27.1 symbols where available; it has **not** been run on a device here.
 
+### DuoPencil
+
+iPhone Duo only (`"only": "duo"`), and an app-scoped tweak for the hidden PencilPairing app `com.apple.pencil.pairing.app` (`"app": "com.apple.pencil.pairing.app"`). iOS 27.2 is the first release that lets the iPhone Duo use Apple Pencil (USB-C) (board type B482). In the iOS 27.1 `PencilPairingAngel` binary (build 24A94232) the attach handler already contains the new pairing flow and B482 support, but rejects the attach when `accessory.type == B482` and `itk_isiPhone()` is true:
+
+- `/System/Library/FeatureFlags/Domain/PencilPairing.plist` already has `NewPairingFlow` enabled on 27.1. The attach gate in `PencilPairingAngel` (`0x100027a84` in the 27.1 binary) first checks `PencilPairingFeatureFlags.newPairingFlowEnabled` and then, for `accessory.type == 3` (`B482`) on an iPhone, logs `Got an attach, but ignoring due to new b482 not supported.` and returns before the normal attach handler.
+- The 27.2 iPhone Duo build `PencilPairingAngel` (24B91020, decrypted from the 27.2 OS image) has the same attach handler with that second test changed: on an iPhone, B482 is accepted when `PencilPairingFeatureFlags.experimentalUSBPencilSupportEnabled` is true (the new 27.2 `PencilPairingUI` feature flag), and then the same attach handling continues. So 27.1 already has the pairing path; only the phone check stops it.
+- `itk_isiPhone()` in InputToolKitUI only asks `[UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone` (0). It is the only `_itk_isiPhone` call in the 27.1 `PencilPairingAngel`.
+
+The tweak runs inside `PencilPairingAngel` and calls `always("UIDevice", "userInterfaceIdiom", 1)`, which replaces that getter in the Angel process with a constant function returning `UIUserInterfaceIdiomPad` (1). `itk_isiPhone()` then returns false and the existing 27.1 new-pairing-flow path runs as it does on an iPad. `always()` patches the method with a constant function already in the target, so no script callback runs on the attach handler's (non-main) thread, no shared Foundation class is hooked, and other processes are untouched. When the tweak is switched off, jinsb restores the original method.
+
+Using it:
+
+1. Install DuoPencil from the source, then open jinsb's **Apps** tab. App-scoped packages for hidden system apps appear there by bundle id: open `com.apple.pencil.pairing.app`.
+2. Tap **Inject** and keep jinsb open in the background. If `PencilPairingAngel` is not running, jinsb's app injection starts it; if that fails, attach the Pencil once to wake Angel and tap **Inject** again.
+3. Attach or re-attach the Apple Pencil (USB-C). The normal pairing prompt/flow should appear, followed by the Pencil pairing and working as on an iPad. The tweak stays until `PencilPairingAngel` is closed or restarted; inject again after a restart.
+
+**jinsb requirement:** jinsb 2.0's app injection cannot enter this hidden system app as shipped. In `AppInject.m`:
+
+- `is_arm64e()` recognizes only CPU subtype 2 (`CPU_SUBTYPE_ARM64E`), but iOS 27 system binaries including `PencilPairingAngel` are arm64e.x1 with CPU subtype 12. It therefore injects with `nopac` and fails (`[INJ] FAILED: unexpected exception, or the target is an arm64e process - run without nopac`). Subtype 12 must be treated as arm64e for both thin and fat binaries.
+- `locations()` blindly prepends `/private` to the bundle path, turning `/Applications/PencilPairingAngel.app` into the nonexistent `/private/Applications/...`, so the header cannot be read. System paths such as `/Applications/...` must be left as they are.
+
+The local jinsb working copy (`ports/jinsb/jinsb/AppInject.m`, outside this repo) has both fixes. With an unpatched jinsb 2.0 build the tweak cannot be injected into `PencilPairingAngel`.
+
 ### Fixes in 1.1.0
 
 - Removed the `NSProgress` hooks used in 1.0.0 by both tweaks. Hooking Foundation methods that SpringBoard can call from background threads could crash SpringBoard (reported as a respring when taking a screenshot). CameraTorch now hooks only the Camera Control button method and FreePIP only SpringBoard's PiP controllers and `UIGestureRecognizer`.
@@ -132,7 +156,7 @@ python3 tools/make_source.py src -o .
 
 ## Testing notes
 
-The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping, and DuoLeft's cover-display detection, dock/cluster/grid shifts, Dynamic Island left untouched (including restoring an old shifted bounds origin), side switching by gesture, page hold, safe-area/bar/occlusion hooks, switch-off cleanup, optional app-cluster tap window, app status cluster hiding (and keeping it hidden after status bar layout), normal Home Screen cluster behavior, Lock Screen status-cluster hiding (real and fake status bars), Lock Screen quick-action mirroring to the left (including frame/centre hook targets and notification column mirroring), the 8-second status-cluster hold toggle, dock glass/shadow removal and the tighter left sidebar margins. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` / `DuoLeft:` log line.
+The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping, DuoPencil's app-scoped `always()` replacement of `-[UIDevice userInterfaceIdiom]` and hook fallback, and DuoLeft's cover-display detection, dock/cluster/grid shifts, Dynamic Island left untouched (including restoring an old shifted bounds origin), side switching by gesture, page hold, safe-area/bar/occlusion hooks, switch-off cleanup, optional app-cluster tap window, app status cluster hiding (and keeping it hidden after status bar layout), normal Home Screen cluster behavior, Lock Screen status-cluster hiding (real and fake status bars), Lock Screen quick-action mirroring to the left (including frame/centre hook targets and notification column mirroring), the 8-second status-cluster hold toggle, dock glass/shadow removal and the tighter left sidebar margins. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` / `DuoLeft:` log line.
 
 ## Credits and licenses
 
@@ -143,4 +167,5 @@ The scripts' logic was exercised with a local mock of jinsb's script prelude (ho
 - jinsb by 34306 — <https://github.com/34306/jinsb> (`tools/make_source.py` and the script API).
 - AlwaysFocus by martinn000 (CoverSheet `CSFocusQuickAction` / `CSQuickActionsViewController` hooks).
 - RotationLockFix by martinn000 (SpringBoard orientation lock / traits hooks).
-- Ports, NoHomeBar script, AlwaysFocus script, RotationLockFix script, DuoLeft script and icons by martinn000.
+- DuoPencil by martinn000 (PencilPairingAngel B482 iPhone attach-gate bypass).
+- Ports, NoHomeBar script, AlwaysFocus script, RotationLockFix script, DuoPencil script, DuoLeft script and icons by martinn000.

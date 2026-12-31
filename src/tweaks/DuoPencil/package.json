@@ -1,0 +1,14 @@
+{
+  "id": "com.martinn000.duopencil",
+  "name": "DuoPencil",
+  "version": "1.0.0",
+  "author": "martinn000",
+  "section": "Hardware",
+  "only": "duo",
+  "app": "com.apple.pencil.pairing.app",
+  "description": "iPhone Duo only. Lets Apple Pencil (USB-C) pair on iOS 27.1, where Apple only enabled it in iOS 27.2. Runs inside the hidden PencilPairing app.",
+  "prefs": [
+    { "kind": "note", "title": "iPhone Duo only, iOS 27.1. Install this tweak, open jinsb's Apps tab, choose com.apple.pencil.pairing.app and tap Inject, then attach or re-attach the Apple Pencil (USB-C). Keep jinsb open in the background. The tweak lasts until PencilPairingAngel is closed or restarted; inject again after a restart." },
+    { "kind": "note", "title": "Needs a jinsb build that can enter arm64e.x1 system apps: see 'DuoPencil' in the README for the app-injection fix." }
+  ]
+}
