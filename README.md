@@ -62,10 +62,10 @@ No kernel exploit, RemoteCall, boot marker or activation step is needed in jinsb
 
 Hides only the visual home indicator. On iOS 26/27 SpringBoard's `SBHomeGrabberView` creates the app/system indicator leaves with `-_newPillView` and `-_newHomeAffordanceView`, and CoverSheet's `CSHomeAffordanceView` creates the lock-screen ones with `-_newHomeAffordanceView`, `-_newStaticColorPillView`, `-_newLumaDodgePillView` and `-_newAlwaysOnHomeAffordancePillView`. The returned views are the concrete visual classes `MTLumaDodgePillView`, `MTStaticColorPillView`, `CSAlwaysOnHomeAffordancePillView` and `SBFHomeAffordanceView`.
 
-- Each factory method is hooked: its result is remembered, `setAlpha:` is set to 0 on it at creation, and the original result registers pass straight back to SpringBoard.
-- `-[setAlpha:]` is hooked on those four concrete visual classes only (never on `UIView` globally). A remembered home-indicator view always receives `alpha = 0`; every other view of those classes keeps its original alpha.
+- Each factory method is hooked: its result gets `setAlpha:0` at creation, and the original result registers pass straight back to SpringBoard.
+- `-[setAlpha:]` is hooked on those four concrete visual classes only (never on `UIView` globally) and forces `alpha = 0` for every instance of them. In 1.0.0 only factory-marked views were clamped, which missed Lock Screen indicator views created outside the hooked factories or before they were installed; 1.1.0 clamps every instance of these four home-indicator-only visual classes (Lock Screen, AOD, apps, Home Screen, app switcher) and immediately zeroes any existing instances found with `views()` when each hook is installed.
 - Parent home-gesture containers, frames, safe areas, hit testing, keyboard spacing and swipe-up/app-switcher gestures are untouched.
-- `CSHomeAffordanceView` lives in CoverSheet, which may load after jinsb starts; the script retries hook installation for up to 30 seconds and stops once all classes are present.
+- `CSHomeAffordanceView`, `CSAlwaysOnHomeAffordancePillView`, `SBFHomeAffordanceView` and MaterialKit can load after jinsb starts; the script retries hook installation every 3 s for up to 20 minutes and stops once all classes are present.
 
 ### AlwaysFocus
 
@@ -80,6 +80,7 @@ iPhone Duo only (`"only": "duo"`; jinsb offers it only on that device). iOS 27.1
 
 - Removed the `NSProgress` hooks used in 1.0.0 by both tweaks. Hooking Foundation methods that SpringBoard can call from background threads could crash SpringBoard (reported as a respring when taking a screenshot). CameraTorch now hooks only the Camera Control button method and FreePIP only SpringBoard's PiP controllers and `UIGestureRecognizer`.
 - CameraTorch now toggles the flashlight with no delay instead of waiting 0.45 s for a possible second click.
+- NoHomeBar 1.1.0: Lock Screen indicator views that were not returned through the hooked factories stayed visible (factory-marker check missed them). `setAlpha:` on the four home-indicator visual classes now clamps every instance to 0, and the delayed CoverSheet/MaterialKit hook retry window is extended from 30 s to 20 minutes.
 
 ## Rebuilding the JSON
 

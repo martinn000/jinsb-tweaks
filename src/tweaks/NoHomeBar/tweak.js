@@ -1,21 +1,26 @@
 // NoHomeBar for jinsb - hides the visual home indicator on iOS 26/27.
 //
-// The indicator scope follows sahinkaa/NoHomeBar26 (GPL-3.0): SpringBoard's
-// SBHomeGrabberView creates the app/system indicator visuals with
-// -_newPillView and -_newHomeAffordanceView, while CoverSheet's
-// CSHomeAffordanceView creates the lock-screen ones with
-// -_newHomeAffordanceView, -_newStaticColorPillView,
-// -_newLumaDodgePillView and -_newAlwaysOnHomeAffordancePillView. The views
-// they return are the concrete visual leaves MTLumaDodgePillView,
-// MTStaticColorPillView, CSAlwaysOnHomeAffordancePillView and
-// SBFHomeAffordanceView.
+// The indicator classes follow the SpringBoard/CoverSheet split also described
+// by sahinkaa/NoHomeBar26 (GPL-3.0): SpringBoard's SBHomeGrabberView creates
+// app/system indicator visuals with -_newPillView and -_newHomeAffordanceView,
+// while CoverSheet's CSHomeAffordanceView creates the Lock Screen ones with
+// -_newHomeAffordanceView, -_newStaticColorPillView, -_newLumaDodgePillView and
+// -_newAlwaysOnHomeAffordancePillView. The returned views are the concrete
+// visual leaves MTLumaDodgePillView, MTStaticColorPillView,
+// CSAlwaysOnHomeAffordancePillView and SBFHomeAffordanceView.
 //
-// This jinsb port remembers the views returned by those factory methods,
-// sets their alpha to 0 at creation, and clamps -setAlpha: to 0 only for
-// those marked views by hooking the four concrete visual classes (never
-// UIView as a whole). Parent gesture containers, frames, safe areas and hit
-// testing are untouched, so swipe-up and app switching keep working. All
-// hooked methods are main-thread UIKit methods.
+// 1.0.0 only hid views returned by the factory hooks. On the Lock Screen an
+// indicator instance can be created outside those factories (or before they
+// are hooked), and then setAlpha: ran through to the original and showed the
+// bar again. 1.1.0 therefore forces alpha 0 for every instance of the four
+// concrete visual classes (these classes are only the home-indicator visuals;
+// their parent gesture containers and every other view class are untouched),
+// and keeps the factory hooks to zero the alpha immediately on creation.
+//
+// Parent gesture containers, frames, safe areas and hit testing are untouched,
+// so swipe-up and app switching keep working. All hooked methods are
+// main-thread UIKit methods. CoverSheet can load after jinsb starts, so hook
+// installation is retried for up to 20 minutes until every class is present.
 
 const FACTORIES = [
   ["SBHomeGrabberView", "_newPillView"],
@@ -33,24 +38,15 @@ const VISUAL_CLASSES = [
   "SBFHomeAffordanceView",
 ];
 
-const MAX_MARKED = 64;
-
-const marked = [];                 // views created by the home-indicator factories
 const factoryDone = {};
 const visualDone = {};
 
-function remember(view) {
-  marked.push(view);
-  if (marked.length > MAX_MARKED) marked.shift();
-}
-
-// True only for a view one of the home-indicator factories returned.
-function isMarked(view) {
-  if (!view) return false;
-  for (let i = marked.length - 1; i >= 0; i--) {
-    try { if (view.isEqual_(marked[i])) return true; } catch (e) { return false; }
-  }
-  return false;
+function hideExisting(name) {
+  try {
+    for (const view of views(name)) {
+      try { view.setAlpha_(0); } catch (e) {}
+    }
+  } catch (e) {}
 }
 
 function installVisual(name) {
@@ -58,8 +54,11 @@ function installVisual(name) {
   if (!cls(name)) return false;    // class not loaded yet (or not on this build)
   visualDone[name] = true;
   hook(name, "setAlpha:", (self, orig, alpha) => {
-    orig(isMarked(self) ? 0 : alpha);
+    orig(0);                       // these four classes are only home indicator visuals
   });
+  // An indicator created before the hook was installed is already at alpha 1;
+  // zero it right away as well (important for the existing Lock Screen view).
+  hideExisting(name);
   return true;
 }
 
@@ -71,10 +70,7 @@ function installFactory(className, selector) {
   hook(className, selector, (self, orig) => {
     const view = orig();
     try {
-      if (view) {
-        remember(view);
-        view.setAlpha_(0);
-      }
+      if (view) view.setAlpha_(0);
     } catch (e) {
       log("NoHomeBar: " + className + " " + selector + ": " + e);
     }
@@ -95,14 +91,15 @@ function installMissing() {
   return all;
 }
 
-// CoverSheet (and occasionally other frameworks) can load after jinsb starts
-// its scripts, so retry a few times until the classes exist.
+// CoverSheet (and occasionally MaterialKit / SpringBoardFoundation) may load
+// after jinsb starts its scripts. Retry for up to 20 minutes, stopping as soon
+// as all six factories and all four visual classes are hooked.
 if (!installMissing()) {
   let attempts = 0;
   let stop = null;
-  stop = every(2, () => {
+  stop = every(3, () => {
     attempts++;
-    if (installMissing() || attempts >= 15) {
+    if (installMissing() || attempts >= 400) {
       if (stop) stop();
     }
   });

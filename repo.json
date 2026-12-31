@@ -39,12 +39,12 @@
   {
    "id": "com.martinn000.nohomebar",
    "name": "NoHomeBar",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "author": "martinn000; indicator scope informed by sahinkaa/NoHomeBar26",
    "description": "Hides the home indicator (home bar) on the Home Screen, Lock Screen, in apps and in the app switcher, while keeping swipe-up gestures and safe areas native.",
    "section": "System",
-   "file": "packages/com.martinn000.nohomebar-1.0.0.json",
-   "sha256": "6986dde2af8c5d08976fe608c50225849aca1da64a26da4808e92e476ba31eb6",
+   "file": "packages/com.martinn000.nohomebar-1.1.0.json",
+   "sha256": "471fb410867dee6f47733776a20d168225bdcc958304748b583f307619b7c9fe",
    "icon": "icons/com.martinn000.nohomebar.png"
   }
  ],
