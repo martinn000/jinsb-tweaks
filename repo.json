@@ -1,0 +1,29 @@
+{
+ "name": "martinn000's jinsb tweaks",
+ "description": "FreePIP and CameraTorch, ported as jinsb scripts. Sources are in the src folder.",
+ "packages": [
+  {
+   "id": "com.martinn000.cameratorch",
+   "name": "CameraTorch",
+   "version": "1.1.0",
+   "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
+   "description": "Camera Control toggles the native flashlight immediately, locked or unlocked. No delay and no activation step.",
+   "section": "Hardware",
+   "file": "packages/com.martinn000.cameratorch-1.1.0.json",
+   "sha256": "f8e5b2ad53a7ae32cd550b70341c15921ce6de3a7358018ed9289ac078a98fc4",
+   "icon": "icons/com.martinn000.cameratorch.png"
+  },
+  {
+   "id": "com.martinn000.freepip",
+   "name": "FreePIP",
+   "version": "1.1.0",
+   "author": "Soh Satoh; jinsb port by martinn000 (GPL-3.0)",
+   "description": "Un-snaps and scales the Picture-in-Picture window freely: drag it anywhere, pinch to resize without limit, and long-press to lock or unlock it.",
+   "section": "Multitasking",
+   "file": "packages/com.martinn000.freepip-1.1.0.json",
+   "sha256": "60a9618cfc526757e243388d4722535fca94fead029a95cbd09b1a36d73f2612",
+   "icon": "icons/com.martinn000.freepip.png"
+  }
+ ],
+ "icon": "icon.png"
+}

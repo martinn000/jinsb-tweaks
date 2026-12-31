@@ -1,0 +1,11 @@
+{
+  "id": "com.martinn000.freepip",
+  "name": "FreePIP",
+  "version": "1.1.0",
+  "author": "Soh Satoh; jinsb port by martinn000 (GPL-3.0)",
+  "section": "Multitasking",
+  "description": "Un-snaps and scales the Picture-in-Picture window freely: drag it anywhere, pinch to resize without limit, and long-press to lock or unlock it.",
+  "prefs": [
+    { "kind": "note", "title": "Long-press the PiP window to lock or unlock it. While unlocked, drag to move it and pinch to resize it. While locked, the stock PiP gestures apply." }
+  ]
+}

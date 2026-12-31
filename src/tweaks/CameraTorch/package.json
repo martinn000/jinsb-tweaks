@@ -1,0 +1,12 @@
+{
+  "id": "com.martinn000.cameratorch",
+  "name": "CameraTorch",
+  "version": "1.1.0",
+  "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
+  "section": "Hardware",
+  "description": "Camera Control toggles the native flashlight immediately, locked or unlocked. No delay and no activation step.",
+  "prefs": [
+    { "kind": "note", "title": "In Settings → Camera → Camera Control, set Launch Camera to None and Single Click for flashlight only. Each Camera Control press toggles the native flashlight at once." },
+    { "kind": "note", "title": "For iPhones with Camera Control. Works on the Lock Screen too." }
+  ]
+}
