@@ -1,0 +1,16 @@
+{
+  "id": "com.martinn000.cameraclick",
+  "name": "CameraClick",
+  "version": "1.0.0",
+  "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
+  "section": "Hardware",
+  "description": "Gives Camera Control three actions: one, two and three clicks each run their own choice of Action Button, Flashlight, Silent Mode or Camera Control. Works on the Lock Screen and with the display off.",
+  "prefs": [
+    { "key": "one", "title": "One click", "kind": "choice", "default": "Action Button", "options": ["Nothing", "Action Button", "Flashlight", "Silent Mode", "Camera Control"] },
+    { "key": "two", "title": "Two clicks", "kind": "choice", "default": "Nothing", "options": ["Nothing", "Action Button", "Flashlight", "Silent Mode", "Camera Control"] },
+    { "key": "three", "title": "Three clicks", "kind": "choice", "default": "Nothing", "options": ["Nothing", "Action Button", "Flashlight", "Silent Mode", "Camera Control"] },
+    { "kind": "note", "title": "While CameraClick is on, iOS opens nothing by itself when you click Camera Control. With more than one click assigned, a single click acts after 0.35 seconds because iOS has to wait for a second one." },
+    { "kind": "note", "title": "Action Button runs whatever is selected in Settings → Action Button. On iPhone Duo this choice needs the 'this iPhone has an Action Button' MobileGestalt entry (the original CameraClick app can set it; this jinsb port cannot). Camera Control opens the app chosen in Settings → Camera → Camera Control, else Camera." },
+    { "kind": "note", "title": "Do not turn on together with CameraTorch: both hook Camera Control. Keep jinsb running in the background (jinsb holds a keep-alive assertion). Switching the tweak off gives Camera Control back to iOS." }
+  ]
+}

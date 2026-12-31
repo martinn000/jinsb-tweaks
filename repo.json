@@ -1,6 +1,6 @@
 {
  "name": "martinn000's jinsb tweaks",
- "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus, RotationLockFix, DuoLeft and DuoPencil, ported as jinsb scripts. Sources are in the src folder.",
+ "description": "FreePIP, CameraTorch, CameraClick, NoHomeBar, AlwaysFocus, RotationLockFix, DuoLeft and DuoPencil, ported as jinsb scripts. Sources are in the src folder.",
  "packages": [
   {
    "id": "com.martinn000.alwaysfocus",
@@ -13,6 +13,17 @@
    "file": "packages/com.martinn000.alwaysfocus-1.2.0.json",
    "sha256": "c5690d6d99b5d687d20414d154f384a3c863d163ccdd66ed8f9debe8410fedde",
    "icon": "icons/com.martinn000.alwaysfocus.png"
+  },
+  {
+   "id": "com.martinn000.cameraclick",
+   "name": "CameraClick",
+   "version": "1.0.0",
+   "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
+   "description": "Gives Camera Control three actions: one, two and three clicks each run their own choice of Action Button, Flashlight, Silent Mode or Camera Control. Works on the Lock Screen and with the display off.",
+   "section": "Hardware",
+   "file": "packages/com.martinn000.cameraclick-1.0.0.json",
+   "sha256": "51391d4fc4554079700ee7a7bb582e1607dd8e8ba8f6d732f7655772ed508af8",
+   "icon": "icons/com.martinn000.cameraclick.png"
   },
   {
    "id": "com.martinn000.cameratorch",

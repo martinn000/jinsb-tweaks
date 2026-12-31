@@ -1,24 +1,25 @@
 # martinn000's jinsb tweaks
 
-A [jinsb](https://github.com/34306/jinsb) source with seven tweaks:
+A [jinsb](https://github.com/34306/jinsb) source with eight tweaks:
 
 | tweak | id | what it does | original / reference |
 | --- | --- | --- | --- |
 | **FreePIP** | `com.martinn000.freepip` | Un-snaps and scales the Picture-in-Picture window freely: drag it anywhere, pinch to resize without limit, long-press it to lock/unlock. | [sohsatoh/FreePIP](https://github.com/sohsatoh/FreePIP) (GPL-3.0) |
 | **CameraTorch** | `com.martinn000.cameratorch` | Camera Control (the hardware button) toggles the native flashlight immediately, locked or unlocked. No delay, no activation step. | [elixss/CameraTorch](https://github.com/elixss/CameraTorch) (GPL-3.0) |
+| **CameraClick** | `com.martinn000.cameraclick` | One, two and three clicks of Camera Control each run their own choice of Action Button, Flashlight, Silent Mode or Camera Control. Clicks also work on the Lock Screen and with the display off. | [elixss/CameraClick](https://github.com/elixss/CameraClick) (GPL-3.0) |
 | **NoHomeBar** | `com.martinn000.nohomebar` | Hides the home indicator (home bar) in SpringBoard: Home Screen, Lock Screen, apps and app switcher. Swipe-up gestures and safe areas stay native. | [sahinkaa/NoHomeBar26](https://github.com/sahinkaa/NoHomeBar26) (indicator class/method scope reference) |
 | **AlwaysFocus** | `com.martinn000.alwaysfocus` | iPhone Duo only. Keeps the hidden Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active. | original by martinn000 (CoverSheet `CSFocusQuickAction`) |
 | **RotationLockFix** | `com.martinn000.rotationlockfix` | Fixes the iOS 27.1 Rotation Lock bug where some apps still rotate: when orientation lock is on, the locked orientation is enforced for app scenes and SpringBoard interface orientation. | original by martinn000 |
 | **DuoLeft** | `com.martinn000.duoleft` | iPhone Duo only. Moves the closed phone's dock, status cluster, home screen layout/widgets/App Library, Lock Screen quick actions and app controls to the left side. The Dynamic Island stays normal in all cases; the status cluster stays normal on the Home Screen and is hidden inside apps and on the Lock Screen. Double-tap the opposite edge to switch sides. | [elixss/DuoLeft](https://github.com/elixss/DuoLeft) (GPL-3.0) |
 | **DuoPencil** | `com.martinn000.duopencil` | iPhone Duo only. Lets Apple Pencil (USB-C) pair on iOS 27.1, where Apple only enabled it in iOS 27.2. Runs inside the hidden PencilPairing app (`com.apple.pencil.pairing.app`). | original by martinn000 |
 
-FreePIP, CameraTorch and DuoLeft are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
+FreePIP, CameraTorch, CameraClick and DuoLeft are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
 
 ## Use it in jinsb
 
 1. Create a GitHub repository (for example `jinsb-tweaks`), push this folder to it, and turn on **Settings → Pages → Deploy from a branch → `main` / `(root)`**.
 2. The source URL is `https://<user>.github.io/<repo>/` — with the example names, `https://martinn000.github.io/jinsb-tweaks/`. (The shorter `raw.githubusercontent.com/.../main/repo.json` also works if you do not want Pages.)
-3. In jinsb open **Sources**, add that URL, then install the tweaks you want (for example FreePIP, CameraTorch or DuoLeft). They are SpringBoard tweaks; they can be switched on/off in jinsb's Tweaks tab.
+3. In jinsb open **Sources**, add that URL, then install the tweaks you want (for example FreePIP, CameraTorch, CameraClick or DuoLeft). They are SpringBoard tweaks; they can be switched on/off in jinsb's Tweaks tab.
 
 `repo.json` lists the packages; `packages/<id>-<version>.json` holds each script and its SHA-256 in `repo.json`; `icons/` and `icon.png` hold the PNGs.
 
@@ -60,6 +61,25 @@ The original app uses Terminus (kernel read/write + a SpringBoard RemoteCall) to
 - There is **no timer and no 0.45 s click wait**: every Camera Control press toggles immediately. No click-counter KVC or `NSProgress`/notification-center trick is involved.
 
 No kernel exploit, RemoteCall, boot marker or activation step is needed in jinsb.
+
+### CameraClick
+
+A port of **elixss/CameraClick** (GPL-3.0), the app that gives Camera Control three separate actions, one for each click count. The original builds a chain of Foundation objects in SpringBoard (a notification observer, timers, `NSExpression`s and `NSInvocation`s) through Terminus. In jinsb the click counter and timers live in the script instead, and the same `-[SBCaptureHardwareButton _handleButtonDownAtTimestamp:isAccessibilityEvent:]` method CameraTorch uses is hooked directly. No kernel exploit, RemoteCall or Activate step is needed.
+
+- **Click counter:** on start (or on the first press if SpringBoard was not ready yet) the script remembers `clickCountToActivateApp` and sets `clickCountToActivateApp`, `remainingClicksDownToActivateApp` and `remainingClicksUpToActivateApp` to 1000 with KVC, as the original's `ios_clicks()` did. Every press first runs native handling and then raises `clickCountToActivateApp` to 1000 again. If `clickCountToActivateApp == remainingClicksDownToActivateApp` after the native press, the original counts the press as taken by iOS (for example by an open camera app) and does not count it here; otherwise the script adds it to its own count.
+- **Timing:** the click timer waits 0.35 s while a second click is still possible, and acts at once when the press reaches the longest assigned click (so with only one click assigned it acts immediately). The count is reset before the action runs, as in the original. The three choices are settings in the Tweaks tab (defaults: one click **Action Button**, two and three **Nothing**) and apply at once.
+- **Action Button:** `-[SBActionHardwareButton performActionsForButtonDown:]`, `-performActionsForButtonLongPress:` and `-performActionsForButtonUp:` (nil arguments). On iPhone Duo all three are sent at once because the Dynamic Island keeps the preview for two seconds itself; elsewhere down and long press are sent first and up one second later, chosen through `buttonActiveAssertion` (the same press/repress logic as the original). On iPhone Duo this action needs the `RingerButtonCapability` MobileGestalt entry (the original app can set it and restart; this jinsb port does not change system files), otherwise SpringBoard has no `SBActionHardwareButton` and the script logs why it cannot run that click.
+- **Flashlight:** `-[SBFlashlightActivityManager flashlightActivityElementRequestsTogglingFlashlight:]`, resolved through `UIApplication.appIntentsCoordinator` (`flashlightActivityManager`).
+- **Silent Mode:** resolves `ringerControl` through the app-intents coordinator; if the ringer has no `ringerAlertElement`, it creates an `SBRingerAlertElement` (`initWithSource:ringerSilent:forPreviewing:`, silent = the new state), sets its delegate, stores it in the ringer with KVC and presents it with `presentForMuteChange:YES`; then calls `-setRingerMuted:withFeedback:reason:clientType:` with the inverse of `ringerMuted`, feedback YES, reason `Camera Control` and client type 1, exactly like the original's `ringer_picture()`.
+- **Camera Control:** reads `captureHardwareButton.configurationCoordinator.associatedAppBundleIdentifier` (falling back to `com.apple.camera`) and calls `-[SBCaptureHardwareButton simulateClickActivationLaunchForBundleIdentifier:completion:]` with a nil completion. A 50 ms poll waits until `buttonActiveAssertion` is nil (button released). With the display off (`captureButtonWindowScene.backlightController.screenIsOn == NO`) it launches once to wake the display, marks that state and launches again 0.5 s later to open the app.
+- **iPhone Duo preview pill:** while active on iPhone Duo (`device.duo`), `-[SBSystemActionPreviewAssertion isProminent]` is replaced with a native constant NO using `always()`, as the original's `attached_pill()` did with `method_setImplementation`; switching the tweak off restores the original implementation. If the class loads late, the script retries every 3 s for up to 20 minutes.
+
+Differences from the original app:
+
+- The MobileGestalt edit for the Action Button entry on iPhone Duo, and its automatic restart, are not part of the port. Turn the entry on once with another tool (for example the original CameraClick app or Samae) if you want the Action Button choice on iPhone Duo; it stays after restarts.
+- There is no Activate/Turn off button: jinsb's Tweaks switch starts and stops the script. Switching off restores the saved native click count and stops pending click, Action Button and Camera wake timers. The script also registers dead-man setters where the button class has them, but if jinsb is killed while active, the counter can stay at 1000 until SpringBoard restarts or the Camera Control setting is changed. Keep jinsb running in the background as for the other tweaks.
+- Do not enable CameraClick together with CameraTorch: both hook Camera Control.
+- The original app's update checker, in-app log/credits and standalone restart button have no script equivalent and are not part of the port.
 
 ### NoHomeBar
 
@@ -156,16 +176,17 @@ python3 tools/make_source.py src -o .
 
 ## Testing notes
 
-The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping, DuoPencil's app-scoped hook of `-[UIDevice userInterfaceIdiom]` returning 1, and DuoLeft's cover-display detection, dock/cluster/grid shifts, Dynamic Island left untouched (including restoring an old shifted bounds origin), side switching by gesture, page hold, safe-area/bar/occlusion hooks, switch-off cleanup, optional app-cluster tap window, app status cluster hiding (and keeping it hidden after status bar layout), normal Home Screen cluster behavior, Lock Screen status-cluster hiding (real and fake status bars), Lock Screen quick-action mirroring to the left (including frame/centre hook targets and notification column mirroring), the 8-second status-cluster hold toggle, dock glass/shadow removal and the tighter left sidebar margins. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` / `DuoLeft:` log line.
+The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, CameraClick's click counting and 0.35 s wait, one/two/three/four click dispatch, Action Button down/long press/up timing (including the Duo immediate path and repress), flashlight, Silent Mode ringer/picture state, Camera Control release polling and display-off wake/second launch, the native counter handshake (open camera app, iOS setting changed, native 400 ms reset), switching off/on restore and Duo `isProminent` override, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping, DuoPencil's app-scoped hook of `-[UIDevice userInterfaceIdiom]` returning 1, and DuoLeft's cover-display detection, dock/cluster/grid shifts, Dynamic Island left untouched (including restoring an old shifted bounds origin), side switching by gesture, page hold, safe-area/bar/occlusion hooks, switch-off cleanup, optional app-cluster tap window, app status cluster hiding (and keeping it hidden after status bar layout), normal Home Screen cluster behavior, Lock Screen status-cluster hiding (real and fake status bars), Lock Screen quick-action mirroring to the left (including frame/centre hook targets and notification column mirroring), the 8-second status-cluster hold toggle, dock glass/shadow removal and the tighter left sidebar margins. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `CameraClick:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` / `DuoLeft:` log line.
 
 ## Credits and licenses
 
 - FreePIP by Soh Satoh — <https://github.com/sohsatoh/FreePIP>, GPL-3.0.
 - CameraTorch by elixss — <https://github.com/elixss/CameraTorch>, GPL-3.0.
+- CameraClick by elixss — <https://github.com/elixss/CameraClick>, GPL-3.0.
 - NoHomeBar indicator class/method research: sahinkaa/NoHomeBar26 — <https://github.com/sahinkaa/NoHomeBar26>.
 - DuoLeft by elixss — <https://github.com/elixss/DuoLeft>, GPL-3.0; based on DuoMirror of jinsb.
 - jinsb by 34306 — <https://github.com/34306/jinsb> (`tools/make_source.py` and the script API).
 - AlwaysFocus by martinn000 (CoverSheet `CSFocusQuickAction` / `CSQuickActionsViewController` hooks).
 - RotationLockFix by martinn000 (SpringBoard orientation lock / traits hooks).
 - DuoPencil by martinn000 (PencilPairingAngel B482 iPhone attach-gate bypass).
-- Ports, NoHomeBar script, AlwaysFocus script, RotationLockFix script, DuoPencil script, DuoLeft script and icons by martinn000.
+- Ports (FreePIP, CameraTorch, CameraClick, DuoLeft), NoHomeBar script, AlwaysFocus script, RotationLockFix script, DuoPencil script and icons by martinn000.

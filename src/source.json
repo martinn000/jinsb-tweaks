@@ -1,5 +1,5 @@
 {
   "name": "martinn000's jinsb tweaks",
-  "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus, RotationLockFix, DuoLeft and DuoPencil, ported as jinsb scripts. Sources are in the src folder.",
+  "description": "FreePIP, CameraTorch, CameraClick, NoHomeBar, AlwaysFocus, RotationLockFix, DuoLeft and DuoPencil, ported as jinsb scripts. Sources are in the src folder.",
   "icon": "icon.png"
 }
