@@ -364,7 +364,16 @@ function dlApplyWindowRect(view, rect) {
     if (!sup) return;
     const local = sup.call("convertRect:fromView:", rect, null);
     const arr = [Number(local[0]), Number(local[1]), Number(local[2]), Number(local[3])];
-    if (!rectEqual(view.frame(), arr)) view.setFrame_(arr);
+    if (rectEqual(view.frame(), arr)) return;
+    const tx = cls("CATransaction");
+    if (tx) {
+      tx.begin();
+      tx.setDisableActions_(true);
+      view.setFrame_(arr);
+      tx.commit();
+    } else {
+      view.setFrame_(arr);
+    }
   } catch (e) {}
 }
 
@@ -386,6 +395,46 @@ function dlMoveQuickActionView(view, W) {
     const mirrored = [W - (r[0] + r[2]), r[1], r[2], r[3]];
     dlApplyWindowRect(view, mirrored);
   } catch (e) {}
+}
+
+// SpringBoard sets the quick-action button frames/centres while animating
+// the Lock Screen in. Mirror the value before the original setter runs, so
+// wake animations target the left side directly instead of flashing right.
+function dlMirrorQuickActionFrame(view, frame) {
+  try {
+    if (!dlEnabled) return null;
+    const sup = view.superview();
+    const win = view.window();
+    if (!sup || !win) return null;
+    const scene = win.windowScene();
+    if (!dlIsCover(scene)) return null;
+    const W = Number(win.bounds()[2]);
+    if (!(W > 0)) return null;
+    const r = sup.call("convertRect:toView:", frame, null);
+    const wx = Number(r[0]), wy = Number(r[1]), ww = Number(r[2]), wh = Number(r[3]);
+    if (!(ww > 0) || wx + ww / 2 <= W / 2) return null;
+    const mirrored = [W - (wx + ww), wy, ww, wh];
+    const local = sup.call("convertRect:fromView:", mirrored, null);
+    return [Number(local[0]), Number(local[1]), Number(local[2]), Number(local[3])];
+  } catch (e) { return null; }
+}
+
+function dlMirrorQuickActionCenter(view, center) {
+  try {
+    if (!dlEnabled) return null;
+    const sup = view.superview();
+    const win = view.window();
+    if (!sup || !win) return null;
+    const scene = win.windowScene();
+    if (!dlIsCover(scene)) return null;
+    const W = Number(win.bounds()[2]);
+    if (!(W > 0)) return null;
+    const c = sup.call("convertPoint:toView:", center, null);
+    const wx = Number(c[0]), wy = Number(c[1]);
+    if (wx <= W / 2) return null;
+    const local = sup.call("convertPoint:fromView:", [W - wx, wy], null);
+    return [Number(local[0]), Number(local[1])];
+  } catch (e) { return null; }
 }
 
 function dlMoveQuickActions(qv) {
@@ -1234,6 +1283,45 @@ hook("CSCoverSheetView", "_layoutQuickActionsView", (self, orig) => {
 hook("CSQuickActionsView", "layoutSubviews", (self, orig) => {
   orig();
   try { dlMoveQuickActions(self); } catch (e) { fail("quick actions", e); }
+});
+
+hook("CSQuickActionsButton", "setFrame:", (self, orig, frame) => {
+  let f = frame;
+  try {
+    const mirrored = dlMirrorQuickActionFrame(self, frame);
+    if (mirrored) f = mirrored;
+  } catch (e) {}
+  orig(f);
+});
+
+hook("CSQuickActionsButton", "setCenter:", (self, orig, center) => {
+  let c = center;
+  try {
+    const mirrored = dlMirrorQuickActionCenter(self, center);
+    if (mirrored) c = mirrored;
+  } catch (e) {}
+  orig(c);
+});
+
+// Keep the Lock Screen notification column on the side opposite the moved
+// quick actions: mirror CSCombinedListViewController's suggested list frame
+// so notifications stack on the right and do not overlap the left buttons.
+hook("CSCombinedListViewController", "_suggestedListViewFrame", (self, orig) => {
+  const f = orig();
+  try {
+    if (dlEnabled && f && Number(f[2]) > 0 && self.respondsToSelector_("view")) {
+      const view = self.view();
+      const win = view ? view.window() : null;
+      if (win && dlIsCover(win.windowScene())) {
+        const W = Number(view.bounds()[2]);
+        const x = Number(f[0]), w = Number(f[2]);
+        if (W > 0 && x + w / 2 <= W / 2) {
+          return [W - (x + w), Number(f[1]), w, Number(f[3])];
+        }
+      }
+    }
+  } catch (e) { fail("notifications", e); }
+  return f;
 });
 
 function dlAfterLockChange() {
