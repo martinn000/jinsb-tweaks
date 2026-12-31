@@ -1,7 +1,19 @@
 {
  "name": "martinn000's jinsb tweaks",
- "description": "FreePIP, CameraTorch and NoHomeBar, ported as jinsb scripts. Sources are in the src folder.",
+ "description": "FreePIP, CameraTorch, NoHomeBar and AlwaysFocus, ported as jinsb scripts. Sources are in the src folder.",
  "packages": [
+  {
+   "id": "com.martinn000.alwaysfocus",
+   "name": "AlwaysFocus",
+   "version": "1.0.0",
+   "author": "martinn000",
+   "description": "Keeps the iPhone Duo Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active.",
+   "section": "Lock Screen",
+   "only": "duo",
+   "file": "packages/com.martinn000.alwaysfocus-1.0.0.json",
+   "sha256": "8087016ad7b77a19fa6d3e12579f1901d064f312aed7bd83565a00d4351b5505",
+   "icon": "icons/com.martinn000.alwaysfocus.png"
+  },
   {
    "id": "com.martinn000.cameratorch",
    "name": "CameraTorch",

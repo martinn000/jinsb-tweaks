@@ -1,0 +1,12 @@
+{
+  "id": "com.martinn000.alwaysfocus",
+  "name": "AlwaysFocus",
+  "version": "1.0.0",
+  "author": "martinn000",
+  "section": "Lock Screen",
+  "only": "duo",
+  "description": "Keeps the iPhone Duo Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active.",
+  "prefs": [
+    { "kind": "note", "title": "iPhone Duo only. The Focus button above the bottom Lock Screen controls stays visible; tapping it still opens the Focus picker or toggles the active Focus. Turn the tweak off in jinsb to restore the stock hiding." }
+  ]
+}

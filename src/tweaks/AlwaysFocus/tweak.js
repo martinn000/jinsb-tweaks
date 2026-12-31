@@ -1,0 +1,69 @@
+// AlwaysFocus for jinsb - keeps the iPhone Duo Lock Screen Focus (DND) quick
+// action visible at all times.
+//
+// On iOS 27.1+ the iPhone Duo Lock Screen has a Focus quick action above the
+// bottom controls. SpringBoard's CoverSheet creates a CSFocusQuickAction for it
+// (CSQuickActionsViewController [_validateActions] passes the controller's
+// _focusAction to CSQuickActionsView -setFocusAction:). The action's
+// -showsButton only returns YES while a Focus mode is active, so the button is
+// hidden the rest of the time.
+//
+// This tweak:
+//   * hooks -[CSFocusQuickAction showsButton] to always return YES, so the
+//     button stays visible (with its own fallback Focus symbol) even when no
+//     Focus mode is active;
+//   * hooks -[CSQuickActionsViewController _validateActions] to create a
+//     CSFocusQuickAction with focusMode nil if CoverSheet has not created one
+//     yet (initWithFocusMode:delegate: with nil is accepted by the class, and
+//     its symbolName/selectedSymbolName have nil fallbacks);
+//   * keeps the Focus button retained in Always-On Display as well.
+//
+// Everything hooked here is CoverSheet UI on SpringBoard's main thread. No
+// focus behavior, DND state, safe areas, or other lock-screen buttons are
+// changed; tapping the button still uses CoverSheet's own Focus actions.
+
+const FOCUS_ACTION = "CSFocusQuickAction";
+const CONTROLLER = "CSQuickActionsViewController";
+const COMPONENT = "CSQuickActionsComponent";
+
+let created = [];                 // keep injected actions alive for the JS side too
+
+function ensureFocusAction(controller) {
+  try {
+    let action = controller.valueForKey_("focusAction");       // CSQuickActionsViewController._focusAction
+    if (action) return;
+    const focusClass = cls(FOCUS_ACTION);
+    if (!focusClass) return;
+    action = focusClass.alloc().initWithFocusMode_delegate_(null, controller);
+    if (!action) return;
+    controller.setValue_forKey_(action, "focusAction");
+    created.push(action);
+    if (created.length > 8) created.shift();
+    log("AlwaysFocus: created idle Focus quick action");
+  } catch (e) {
+    log("AlwaysFocus: unable to create Focus quick action: " + e);
+  }
+}
+
+if (cls(FOCUS_ACTION) && cls(CONTROLLER)) {
+  // Visible whether or not a Focus mode is currently active.
+  hook(FOCUS_ACTION, "showsButton", (self, orig) => true);
+
+  // CoverSheet builds its actions here. Make sure the Focus action exists
+  // before the original syncs the actions to CSQuickActionsView.
+  hook(CONTROLLER, "_validateActions", (self, orig) => {
+    ensureFocusAction(self);
+    orig();
+  });
+
+  // Keep the Focus button during Always-On Display dimming as well.
+  hook(CONTROLLER, "setRetainsFocusButtonInAOD:", (self, orig, value) => {
+    orig(true);
+  });
+}
+
+if (cls(COMPONENT)) {
+  hook(COMPONENT, "retainsFocusButtonInAOD", (self, orig) => true);
+}
+
+log("AlwaysFocus ready on iOS " + device.system + " (" + device.model + ")");
