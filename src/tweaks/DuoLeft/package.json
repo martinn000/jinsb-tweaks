@@ -1,7 +1,7 @@
 {
   "id": "com.martinn000.duoleft",
   "name": "DuoLeft",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
   "section": "Home Screen",
   "only": "duo",
@@ -14,6 +14,6 @@
     { "key": "camera", "title": "Start icons below the camera", "kind": "switch", "default": true },
     { "key": "clusterX", "title": "Clock and status (- left, + right)", "kind": "slider", "default": 0, "min": -12, "max": 12, "step": 1 },
     { "key": "tapWindow", "title": "Extra invisible tap window to open Control Center inside apps", "kind": "switch", "default": false },
-    { "kind": "note", "title": "iPhone Duo only. Only the closed phone's cover display is changed; the wide display and the open phone are left alone. The status cluster looks normal on the Home Screen and is hidden inside apps and on the Lock Screen; the Dynamic Island is always left in its normal position; the Lock Screen quick actions move to the left side and the notification column moves right so they do not overlap. Double-tap the edge the controls are not on to switch sides for this run; use 'Controls on the left' to make the side persistent. Switching the tweak off restores the stock layout." }
+    { "kind": "note", "title": "iPhone Duo only. Only the closed phone's cover display is changed; the wide display and the open phone are left alone. The status cluster looks normal on the Home Screen and is hidden inside apps and on the Lock Screen; the Dynamic Island is always left in its normal position; the Lock Screen quick actions move to the left side and the notification column moves right so they do not overlap. Double-tap the edge the controls are not on to switch sides for this run; use 'Controls on the left' to make the side persistent. Hold the Home Screen status cluster for 8 seconds to toggle DuoLeft on and off for this run. Switching the tweak off restores the stock layout." }
   ]
 }

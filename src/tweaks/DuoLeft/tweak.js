@@ -35,6 +35,8 @@
 //   * The status cluster is hidden in app scenes and on the Lock Screen of the
 //     cover display; the Home Screen keeps the normal full-size DuoLeft
 //     cluster. Lock Screen quick actions move from the right rail to the left.
+//   * Holding the Home Screen status cluster for 8 seconds toggles DuoLeft
+//     between on and off for this run (stock layout while off).
 
 const DL_LEFT = 2;          // UIRectEdgeLeft; also the bar position "leading"
 const DL_RIGHT = 8;         // UIRectEdgeRight
@@ -149,6 +151,9 @@ const knownAppHandles = [];
 const hiddenAppClusters = [];   // { bar, inner, cluster } app status clusters hidden on the cover display
 const lockHiddenClusters = [];  // Home/status-bar clusters hidden while the Lock Screen is visible
 const lockFakeBars = [];        // CoverSheet fake status bars hidden on the Lock Screen
+const holdRecognizers = [];     // 8-second hold recognizers on the status cluster
+const holdEntries = [];         // { cluster, recognizer }
+let dlLastHoldToggle = 0;
 const madeResolvers = {};
 let dlHidingAppCluster = false;
 let dlDockGlassLogged = false;
@@ -240,6 +245,68 @@ function dlClusterViews(bar) {
   let cluster = null;
   if (inner && inner.respondsToSelector_("foregroundView")) cluster = inner.foregroundView();
   return { inner: inner, cluster: cluster };
+}
+
+// ---------------- hold the status cluster for 8 s ----------------
+// A UILongPressGestureRecognizer is its own target-action (action: -setEnabled:)
+// and the -setEnabled: hook recognises it by identity. It stays installed when
+// the tweak is toggled off, so the same gesture turns it back on.
+function dlHoldRecognizerFor(cluster) {
+  if (!cluster) return;
+  for (let i = 0; i < holdEntries.length; i++) {
+    if (same(holdEntries[i].cluster, cluster)) return;
+  }
+  try {
+    const clsLong = cls("UILongPressGestureRecognizer");
+    if (!clsLong) return;
+    const alloc = clsLong.alloc();
+    const rec = alloc.initWithTarget_action_(alloc, "setEnabled:");
+    if (!rec) return;
+    rec.setMinimumPressDuration_(8.0);
+    try { rec.setCancelsTouchesInView_(false); } catch (e) {}
+    try { rec.setDelaysTouchesBegan_(false); } catch (e) {}
+    try { rec.setDelaysTouchesEnded_(false); } catch (e) {}
+    cluster.addGestureRecognizer_(rec);
+    if (holdRecognizers.length >= 32) holdRecognizers.shift();
+    if (holdEntries.length >= 32) holdEntries.shift();
+    holdRecognizers.push(rec);
+    holdEntries.push({ cluster: cluster, recognizer: rec });
+  } catch (e) { fail("hold gesture", e); }
+}
+
+function dlEnsureHoldRecognizers() {
+  try {
+    const bars = views("SBStatusBarWindow");
+    for (let i = 0; i < bars.length; i++) {
+      try {
+        const bar = bars[i].statusBar();
+        if (!bar) continue;
+        const scene = bars[i].windowScene();
+        if (!dlIsCover(scene)) continue;
+        const pair = dlClusterViews(bar);
+        if (pair.cluster) dlHoldRecognizerFor(pair.cluster);
+      } catch (e) {}
+    }
+  } catch (e) {}
+}
+
+function dlToggleByHold() {
+  const now = nowSec();
+  if (now - dlLastHoldToggle < 1.5) return;
+  dlLastHoldToggle = now;
+  if (dlEnabled) {
+    note("turned off by holding the status cluster");
+    dlCleanup();
+  } else {
+    note("turned on by holding the status cluster");
+    dlEnabled = true;
+    dlHeld = null;
+    dlHeldUntil = 0;
+    dlSideOverride = null;
+    dlLastPrefLeft = prefBool("left");
+    dlLastSide = -1;
+    try { dlApply(true); } catch (e) { fail("hold toggle", e); }
+  }
 }
 
 function dlTransformOf(view) {
@@ -586,7 +653,10 @@ function dlCluster(win) {
     if (lockHiddenClusters.length) dlShowLockClusters();
     try {
       const pair = dlClusterViews(bar);
-      if (pair.cluster) dlNormalizeCluster(pair.cluster);
+      if (pair.cluster) {
+        dlNormalizeCluster(pair.cluster);
+        dlHoldRecognizerFor(pair.cluster);
+      }
     } catch (e) {}
     const dx = upright(size) && dlLeftNow(scene) ? dlClusterShift(bar, around) : 0;
     if (dlShift(around, dx, 0, true)) note("status cluster moved by " + fmt(dx) + " pt");
@@ -893,6 +963,7 @@ function dlGesture() {
 
 // ---------------- the main pass ----------------
 function dlApply(tell) {
+  if (!dlEnabled) return;
   let search = !dlDocks.length || !dlRoots.length || (nowSec() - dlSearched > 300);
   if (!search) {
     try {
@@ -1073,6 +1144,7 @@ hook("SBHomeScreenController", "_verticalDockEdgeForScreenRegion:", (self, orig,
 // 2. Reposition the cluster when an app opens or closes and "apps" is off.
 hook("SBHomeScreenController", "_updateStatusBarModeAssertionForContentVisibility:", (self, orig, visibility) => {
   orig();
+  if (!dlEnabled) return;
   if (!dlApps()) {
     try { dlPlace(true); } catch (e) { fail("place", e); }
   }
@@ -1101,6 +1173,7 @@ hook("SBWindowSceneStatusBarManager", "setAvoidanceFrame:reason:statusBar:animat
   (self, orig, f, reason, bar, settings, options) => {
     const arr = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
     try {
+      if (!dlEnabled) { orig(arr, reason, bar, settings, options); return; }
       const maxX = arr[0] + arr[2];
       const sbw = self.statusBarWindow();
       const scene = sbw ? sbw.windowScene() : null;
@@ -1347,13 +1420,17 @@ for (const lockSel of [
 hook("UIGestureRecognizer", "setEnabled:", (self, orig, value) => {
   const isEdge = inList(edgeRecognizers, self);
   const isCluster = !isEdge && inList(clusterRecognizers, self);
-  if (isEdge || isCluster) {
+  const isHold = !isEdge && !isCluster && inList(holdRecognizers, self);
+  if (isEdge || isCluster || isHold) {
     try {
-      if (Number(self.state()) === STATE_ENDED) {
+      const state = Number(self.state());
+      if (isHold) {
+        if (state === 1) dlToggleByHold();       // UIGestureRecognizerStateBegan
+      } else if (state === STATE_ENDED) {
         if (isEdge) onEdgeTapped();
         else onClusterTapped();
       }
-    } catch (e) { fail(isEdge ? "gesture" : "control center", e); }
+    } catch (e) { fail(isHold ? "hold gesture" : (isEdge ? "gesture" : "control center"), e); }
     return true;                  // do not let the recognizer pointer act as the enabled flag
   }
   orig();
@@ -1379,6 +1456,11 @@ onSwitch(active => {
 
 function tick() {
   try {
+    if (!dlEnabled) {
+      dlEnsureHoldRecognizers();
+      dlWasClosed = dlClosed();
+      return;
+    }
     dlApply(dlFirst && dlApps());
     const closed = dlClosed();
     if (!dlFirst && closed !== dlWasClosed) {
