@@ -1,11 +1,11 @@
 {
   "id": "com.martinn000.duoleft",
   "name": "DuoLeft",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
   "section": "Home Screen",
   "only": "duo",
-  "description": "iPhone Duo only. Moves the closed phone's dock, status cluster, Dynamic Island, home screen layout and app controls to the left side, and hides the status cluster inside apps. Double-tap the opposite edge to switch sides.",
+  "description": "iPhone Duo only. Moves the closed phone's dock, status cluster, Dynamic Island, home screen layout, Lock Screen quick actions and app controls to the left side; hides the status cluster inside apps and on the Lock Screen. Double-tap the opposite edge to switch sides.",
   "prefs": [
     { "key": "left", "title": "Controls on the left", "kind": "switch", "default": true },
     { "key": "gesture", "title": "Double-tap an edge to switch sides", "kind": "switch", "default": true },
@@ -15,6 +15,6 @@
     { "key": "clusterX", "title": "Clock and status (- left, + right)", "kind": "slider", "default": 0, "min": -12, "max": 12, "step": 1 },
     { "key": "islandX", "title": "Dynamic Island (- left, + right)", "kind": "slider", "default": 0, "min": -12, "max": 12, "step": 1 },
     { "key": "tapWindow", "title": "Extra invisible tap window to open Control Center inside apps", "kind": "switch", "default": false },
-    { "kind": "note", "title": "iPhone Duo only. Only the closed phone's cover display is changed; the wide display and the open phone are left alone. The status cluster looks normal on the Home Screen and is hidden inside apps. Double-tap the edge the controls are not on to switch sides for this run; use 'Controls on the left' to make the side persistent. Switching the tweak off restores the stock layout." }
+    { "kind": "note", "title": "iPhone Duo only. Only the closed phone's cover display is changed; the wide display and the open phone are left alone. The status cluster looks normal on the Home Screen and is hidden inside apps and on the Lock Screen; the Lock Screen quick actions move to the left side. Double-tap the edge the controls are not on to switch sides for this run; use 'Controls on the left' to make the side persistent. Switching the tweak off restores the stock layout." }
   ]
 }

@@ -33,8 +33,9 @@
 //   * UIView animations are applied immediately (ideas block arguments are
 //     not accepted by the script bridge).
 //   * "tapWindow" is exposed as a switch (off by default).
-//   * The status cluster is hidden in app scenes on the cover display; the
-//     Home Screen keeps the normal full-size DuoLeft cluster.
+//   * The status cluster is hidden in app scenes and on the Lock Screen of the
+//     cover display; the Home Screen keeps the normal full-size DuoLeft
+//     cluster. Lock Screen quick actions move from the right rail to the left.
 
 const DL_LEFT = 2;          // UIRectEdgeLeft; also the bar position "leading"
 const DL_RIGHT = 8;         // UIRectEdgeRight
@@ -149,6 +150,8 @@ let dlFirst = true;
 let dlLastSide = -1;
 const knownAppHandles = [];
 const hiddenAppClusters = [];   // { bar, inner, cluster } app status clusters hidden on the cover display
+const lockHiddenClusters = [];  // Home/status-bar clusters hidden while the Lock Screen is visible
+const lockFakeBars = [];        // CoverSheet fake status bars hidden on the Lock Screen
 const madeResolvers = {};
 let dlHidingAppCluster = false;
 let dlDockGlassLogged = false;
@@ -280,8 +283,148 @@ function dlSetClusterHidden(cluster, hidden) {
   dlHidingAppCluster = true;
   try {
     if (!!cluster.isHidden() !== hidden) cluster.setHidden_(hidden);
-  } catch (e) { fail("hide app cluster", e); }
+  } catch (e) { fail("hide status cluster", e); }
   finally { dlHidingAppCluster = false; }
+}
+
+// ---------------- Lock Screen ----------------
+function dlLockScreenShowing(scene) {
+  if (!scene) return false;
+  try {
+    const mgr = scene.lockScreenManager();
+    if (mgr) {
+      if (mgr.respondsToSelector_("isLockScreenVisible") && mgr.isLockScreenVisible()) return true;
+      if (mgr.respondsToSelector_("isLockScreenActive") && mgr.isLockScreenActive()) return true;
+    }
+  } catch (e) {}
+  try {
+    const csp = scene.coverSheetPresentationManager();
+    if (csp && csp.respondsToSelector_("isPresented") && csp.isPresented()) return true;
+  } catch (e) {}
+  return false;
+}
+
+function dlHideLockCluster(bar) {
+  if (!dlEnabled || !bar) return;
+  try {
+    const pair = dlClusterViews(bar);
+    const cluster = pair.cluster;
+    if (!cluster) return;
+    dlNormalizeCluster(cluster);
+    let entry = null;
+    for (let i = 0; i < lockHiddenClusters.length; i++) {
+      if (same(lockHiddenClusters[i].cluster, cluster)) { entry = lockHiddenClusters[i]; break; }
+    }
+    if (!entry) {
+      if (lockHiddenClusters.length >= 8) lockHiddenClusters.shift();
+      entry = { cluster: cluster };
+      lockHiddenClusters.push(entry);
+    }
+    dlSetClusterHidden(cluster, true);
+  } catch (e) { fail("lock screen cluster", e); }
+}
+
+function dlShowLockClusters() {
+  for (let i = 0; i < lockHiddenClusters.length; i++) {
+    const c = lockHiddenClusters[i].cluster;
+    if (!c) continue;
+    dlNormalizeCluster(c);
+    dlSetClusterHidden(c, false);
+  }
+  lockHiddenClusters.length = 0;
+}
+
+function dlHideFakeStatusBar(view) {
+  if (!dlEnabled || !view) return;
+  try {
+    const win = view.window();
+    const scene = win ? win.windowScene() : null;
+    if (!dlIsCover(scene)) return;
+    if (!view.respondsToSelector_("fakeStatusBar")) return;
+    const fake = view.fakeStatusBar();
+    if (!fake) return;
+    let known = false;
+    for (let i = 0; i < lockFakeBars.length; i++) if (same(lockFakeBars[i], fake)) { known = true; break; }
+    if (!known) {
+      if (lockFakeBars.length >= 8) lockFakeBars.shift();
+      lockFakeBars.push(fake);
+    }
+    dlSetClusterHidden(fake, true);
+  } catch (e) { fail("fake status bar", e); }
+}
+
+function dlRefreshFakeStatusBars() {
+  if (!dlEnabled) return;
+  const covers = views("CSCoverSheetView");
+  for (let i = 0; i < covers.length; i++) dlHideFakeStatusBar(covers[i]);
+}
+
+// Move the Lock Screen quick-action buttons from the right-hand rail to the
+// left side on the cover display. Mirrors their window frames symmetrically.
+function dlApplyWindowRect(view, rect) {
+  try {
+    const sup = view.superview();
+    if (!sup) return;
+    const local = sup.call("convertRect:fromView:", rect, null);
+    const arr = [Number(local[0]), Number(local[1]), Number(local[2]), Number(local[3])];
+    if (!rectEqual(view.frame(), arr)) view.setFrame_(arr);
+  } catch (e) {}
+}
+
+function dlWindowRect(view) {
+  try {
+    const b = view.bounds();
+    const r = view.call("convertRect:toView:", b, null);
+    return [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3])];
+  } catch (e) { return null; }
+}
+
+function dlMoveQuickActionView(view, W) {
+  if (!view) return;
+  try {
+    if (view.isHidden()) return;
+    const r = dlWindowRect(view);
+    if (!r) return;
+    if (r[0] + r[2] / 2 <= W / 2) return;
+    const mirrored = [W - (r[0] + r[2]), r[1], r[2], r[3]];
+    dlApplyWindowRect(view, mirrored);
+  } catch (e) {}
+}
+
+function dlMoveQuickActions(qv) {
+  if (!dlEnabled || !qv) return;
+  try {
+    const win = qv.window();
+    const scene = win ? win.windowScene() : null;
+    if (!dlIsCover(scene)) return;
+    const W = Number(win.bounds()[2]);
+    if (!(W > 0)) return;
+    const bs = qv.buttons();
+    let count = 0, allRight = true;
+    if (bs) {
+      for (let i = 0; i < bs.length; i++) {
+        try {
+          const b = bs[i];
+          if (!b || b.isHidden()) continue;
+          count++;
+          const r = dlWindowRect(b);
+          if (!r || r[0] + r[2] / 2 <= W / 2) allRight = false;
+        } catch (e) {}
+      }
+    }
+    if (count > 0 && allRight && bs) {
+      for (let i = 0; i < bs.length; i++) dlMoveQuickActionView(bs[i], W);
+    }
+    try {
+      if (qv.respondsToSelector_("focusButton")) dlMoveQuickActionView(qv.focusButton(), W);
+    } catch (e) {}
+  } catch (e) { fail("quick actions", e); }
+}
+
+function dlRefreshQuickActions() {
+  if (!dlEnabled) return;
+  const viewsList = views("CSQuickActionsView");
+  for (let i = 0; i < viewsList.length; i++) dlMoveQuickActions(viewsList[i]);
 }
 
 function dlHideAppCluster(bar) {
@@ -418,6 +561,11 @@ function dlCluster(win) {
     const ab = around.bounds();
     const size = [Number(ab[2]), Number(ab[3])];
     const scene = win.windowScene();
+    if (dlLockScreenShowing(scene)) {
+      dlHideLockCluster(bar);
+      return;
+    }
+    if (lockHiddenClusters.length) dlShowLockClusters();
     try {
       const pair = dlClusterViews(bar);
       if (pair.cluster) dlNormalizeCluster(pair.cluster);
@@ -792,6 +940,8 @@ function dlApply(tell) {
     dlNormalizeCluster(entry.cluster);
     dlSetClusterHidden(entry.cluster, true);
   }
+  dlRefreshFakeStatusBars();
+  dlRefreshQuickActions();
   dlGesture();
   dlCatchTap();
 
@@ -817,6 +967,15 @@ function dlCleanup() {
       dlSetClusterHidden(entry.cluster, false);
     }
   }
+  for (let i = 0; i < lockHiddenClusters.length; i++) {
+    const c = lockHiddenClusters[i].cluster;
+    if (c) dlSetClusterHidden(c, false);
+  }
+  lockHiddenClusters.length = 0;
+  for (let i = 0; i < lockFakeBars.length; i++) {
+    if (lockFakeBars[i]) dlSetClusterHidden(lockFakeBars[i], false);
+  }
+  lockFakeBars.length = 0;
   // The phone ships with the dock on the right edge (8); put it back.
   try {
     for (let i = 0; i < dlDocks.length; i++) {
@@ -1094,6 +1253,49 @@ hook("STUIStatusBar", "_updateForegroundViewFrameIfNeeded", (self, orig) => {
   orig();
   try { dlRehideAppStatusBar(self); } catch (e) { fail("app cluster", e); }
 });
+
+// 13c. Lock Screen: hide the fake status bar and the real status cluster on the
+//      cover display, and mirror the quick-action buttons to the left side.
+hook("CSCoverSheetView", "setFakeStatusBar:", (self, orig, bar) => {
+  orig(bar);
+  try { dlHideFakeStatusBar(self); } catch (e) { fail("fake status bar", e); }
+});
+
+hook("CSCoverSheetView", "_layoutFakeStatusBar", (self, orig) => {
+  orig();
+  try { dlHideFakeStatusBar(self); } catch (e) { fail("fake status bar", e); }
+});
+
+hook("CSCoverSheetView", "_layoutQuickActionsView", (self, orig) => {
+  orig();
+  try {
+    if (dlEnabled && self.respondsToSelector_("quickActionsView")) {
+      dlMoveQuickActions(self.quickActionsView());
+    }
+  } catch (e) { fail("quick actions", e); }
+});
+
+hook("CSQuickActionsView", "layoutSubviews", (self, orig) => {
+  orig();
+  try { dlMoveQuickActions(self); } catch (e) { fail("quick actions", e); }
+});
+
+function dlAfterLockChange() {
+  after(0.02, () => { try { dlApply(false); } catch (e) { fail("lock screen", e); } });
+  after(0.5, () => { try { dlApply(false); } catch (e) { fail("lock screen", e); } });
+}
+
+for (const lockSel of [
+  "lockScreenViewControllerWillPresent",
+  "lockScreenViewControllerDidPresent",
+  "lockScreenViewControllerWillDismissWithVelocity:",
+  "lockScreenViewControllerDidDismiss",
+]) {
+  hook("SBLockScreenManager", lockSel, (self, orig, ...args) => {
+    orig(...args);
+    try { dlAfterLockChange(); } catch (e) { fail("lock screen", e); }
+  });
+}
 
 // 14. Self-target of the two tap recognizers. The recognizer sends itself
 //     -setEnabled: as its action (FreePIP's technique); answer only for our
