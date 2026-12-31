@@ -155,6 +155,8 @@ const knownAppBars = [];
 const madeResolvers = {};
 const compactStates = [];       // { key: cluster view, stock: CGAffineTransform, compact: bool }
 let compactTouched = false;
+let dlCompactReapplying = false;
+let dlDockGlassLogged = false;
 let appClusterKept = 0;
 
 function dlLeft() {
@@ -268,18 +270,37 @@ function dlScaledTransform(t, s) {
   return [t[0] * s, t[1] * s, t[2] * s, t[3] * s, t[4], t[5]];
 }
 
-function dlCompactState(cluster) {
-  const kept = pairFind(compactStates, cluster);
-  if (kept) return kept;
+function dlCompactState(cluster, inner) {
+  let state = pairFind(compactStates, cluster);
+  if (!state && inner) {
+    for (let i = 0; i < compactStates.length; i++) {
+      if (compactStates[i].inner && same(compactStates[i].inner, inner)) {
+        state = compactStates[i];
+        state.key = cluster;                 // SpringBoard exchanged the cluster view
+        break;
+      }
+    }
+  }
+  if (state) return state;
   if (compactStates.length >= 32) {
     const old = compactStates.shift();
     if (old && old.compact) {
+      try { old.key.call("setBounds:", old.stockBounds); } catch (e) {}
       try { old.key.call("setTransform:", old.stock); } catch (e) {}
     }
   }
-  const state = {
+  let stockBounds = [0, 0, 0, 0];
+  try {
+    const b = cluster.bounds();
+    stockBounds = [Number(b[0]), Number(b[1]), Number(b[2]), Number(b[3])];
+  } catch (e) {}
+  state = {
     key: cluster,
+    inner: inner || null,
     stock: dlTransformOf(cluster),
+    stockBounds: stockBounds,
+    around: null,
+    scene: null,
     compact: false,
   };
   compactStates.push(state);
@@ -294,25 +315,91 @@ function dlFindCompactState(cluster) {
   return null;
 }
 
-function dlRestoreCompactCluster(cluster) {
-  const state = dlFindCompactState(cluster);
+function dlFindCompactStateByInner(inner) {
+  if (!inner) return null;
+  for (let i = 0; i < compactStates.length; i++) {
+    if (compactStates[i].inner && same(compactStates[i].inner, inner)) return compactStates[i];
+  }
+  return null;
+}
+
+function dlRestoreStateTransform(state) {
   if (!state || !state.compact) return;
-  try { cluster.call("setTransform:", state.stock); } catch (e) {}
+  try { state.key.call("setBounds:", state.stockBounds); } catch (e) {}
+  try { state.key.call("setTransform:", state.stock); } catch (e) {}
   state.compact = false;
 }
 
+function dlRestoreCompactCluster(cluster) {
+  dlRestoreStateTransform(dlFindCompactState(cluster));
+}
+
 function dlRestoreAllCompact() {
-  for (let i = 0; i < compactStates.length; i++) {
-    const state = compactStates[i];
-    if (!state.compact) continue;
-    try { state.key.call("setTransform:", state.stock); } catch (e) {}
-    state.compact = false;
-  }
+  for (let i = 0; i < compactStates.length; i++) dlRestoreStateTransform(compactStates[i]);
 }
 
 function dlClusterOnCover(bar, size, scene) {
   if (scene) return dlIsCover(scene);
   return dlCoverW > 0 && Math.abs(size[0] - dlCoverW) < 0.5 && Math.abs(size[1] - dlCoverH) < 0.5;
+}
+
+// Apply/keep the half-size transform and the top-left-of-camera position.
+// SpringBoard re-lays out the status bar and can reset the cluster's frame or
+// transform; the status bar hooks call this again right after their original
+// method, so the cluster never flashes back to full size for a frame.
+function dlPositionCompactState(state, announce) {
+  if (!state || !state.compact || !state.around || !state.scene) return;
+  if (dlCompactReapplying) return;
+  dlCompactReapplying = true;
+  try {
+    const cluster = state.key;
+    const around = state.around;
+    const sb = cluster.bounds();
+    if (Math.abs(Number(sb[2]) - state.stockBounds[2]) > 0.5 ||
+        Math.abs(Number(sb[3]) - state.stockBounds[3]) > 0.5) {
+      cluster.call("setBounds:", state.stockBounds);
+    }
+    const wanted = dlScaledTransform(state.stock, 0.5);
+    if (!dlSameTransform(dlTransformOf(cluster), wanted)) cluster.call("setTransform:", wanted);
+    const camera = dlCamera(state.scene);
+    if (rectEmpty(camera)) return;
+    const cb = cluster.bounds();
+    let f = cluster.call("convertRect:toView:", cb, around);
+    f = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
+    const width = f[2], height = f[3];
+    if (!(width > 0) || !(height > 0)) return;
+    let targetX = Number(camera[0]) - DL_COMPACT_GAP - width + prefNum("clusterX");
+    const maxX = Math.max(0, dlCoverW - width);
+    if (targetX < 0) targetX = 0;
+    if (targetX > maxX) targetX = maxX;
+    const targetY = 0;              // very top of the cover display
+    const ab = around.bounds();
+    const ox = f[0] - targetX;
+    const oy = f[1] - targetY;
+    if (Math.abs(Number(ab[0]) - ox) > 0.25 || Math.abs(Number(ab[1]) - oy) > 0.25) {
+      around.call("setBounds:", [ox, oy, Number(ab[2]), Number(ab[3])]);
+    }
+    if (announce) note("status cluster compacted at the top left of the camera");
+  } catch (e) { fail("compact position", e); }
+  finally { dlCompactReapplying = false; }
+}
+
+function dlReapplyCompactForStatusBar(sb) {
+  if (!dlEnabled || !prefBool("compactCluster") || dlCompactReapplying) return;
+  try {
+    if (!sb || !sb.respondsToSelector_("foregroundView")) return;
+    const cluster = sb.foregroundView();
+    if (!cluster) return;
+    let state = dlFindCompactState(cluster);
+    if (!state) state = dlFindCompactStateByInner(sb);
+    if (!state || !state.compact) return;
+    if (!same(state.key, cluster)) {
+      state.key = cluster;
+      const b = cluster.bounds();
+      state.stockBounds = [Number(b[0]), Number(b[1]), Number(b[2]), Number(b[3])];
+    }
+    dlPositionCompactState(state, false);
+  } catch (e) { fail("compact reapply", e); }
 }
 
 // Returns true when the compact placement handled this cluster (so the normal
@@ -338,41 +425,16 @@ function dlCompactCluster(bar, around, scene, size) {
   if (!cluster) return true;        // not laid out yet: leave it stock until it is
   const coverScene = scene || dlCoverScene;
   if (!coverScene) return false;
-  const camera = dlCamera(coverScene);
-  if (rectEmpty(camera)) return false;
+  if (rectEmpty(dlCamera(coverScene))) return false;
 
-  const state = dlCompactState(cluster);
+  const state = dlCompactState(cluster, pair.inner);
   const wasCompact = state.compact;
-  const wanted = dlScaledTransform(state.stock, 0.5);
-  try {
-    if (!dlSameTransform(dlTransformOf(cluster), wanted)) cluster.call("setTransform:", wanted);
-  } catch (e) { fail("compact transform", e); }
+  state.around = around;
+  state.scene = coverScene;
+  state.inner = pair.inner || state.inner;
   state.compact = true;
   compactTouched = true;
-
-  try {
-    const cb = cluster.bounds();
-    let f = cluster.call("convertRect:toView:", cb, around);
-    f = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
-    const width = f[2], height = f[3];
-    if (!(width > 0) || !(height > 0)) return true;
-    let targetX = Number(camera[0]) - DL_COMPACT_GAP - width + prefNum("clusterX");
-    const maxX = Math.max(0, dlCoverW - width);
-    if (targetX < 0) targetX = 0;
-    if (targetX > maxX) targetX = maxX;
-    const targetY = 0;              // very top of the cover display
-    const ab = around.bounds();
-    const ox = f[0] - targetX;
-    const oy = f[1] - targetY;
-    if (Math.abs(Number(ab[0]) - ox) > 0.25 || Math.abs(Number(ab[1]) - oy) > 0.25) {
-      around.call("setBounds:", [ox, oy, Number(ab[2]), Number(ab[3])]);
-      if (!wasCompact) {
-        note("status cluster compacted at the top left of the camera");
-      }
-    } else if (!wasCompact) {
-      note("status cluster compacted at the top left of the camera");
-    }
-  } catch (e) { fail("compact position", e); }
+  dlPositionCompactState(state, !wasCompact);
   return true;
 }
 
@@ -467,7 +529,7 @@ function dlSwap(config, top, under) {
     stock = kept.insets;
   } else {
     stock = now.slice();
-    if (Math.abs(now[1] - 100) < 0.5 && now[3] < 100) {
+    if (now[1] > now[3] && now[3] < 60 && now[1] > 60) {
       // set by an earlier run (no respring since): the numbers this phone ships with
       stock = [top, 27, now[2], 115];
     }
@@ -477,7 +539,9 @@ function dlSwap(config, top, under) {
   const want = stock.slice();
   const side = want[1];
   if (dlLeft()) {
-    want[1] = want[3] - 15;
+    // The left sidebar (dock / cluster column) was 100 pt wide; keep its
+    // margin tighter in every grid kind (pages, App Library, widgets).
+    want[1] = Math.max(0, want[3] - 27);
     want[3] = side;
     want[0] = Math.max(want[0], under);
   }
@@ -712,6 +776,44 @@ function dlCatchTap() {
   } catch (e) { fail("tap window", e); }
 }
 
+// ---------------- remove the floating dock's opaque background ----------------
+// Same SpringBoard methods as jinsb's ClearDock: the platter carries the
+// glass, its image view is the shadow. Only the cover display's dock (the
+// DuoLeft sidebar) is touched; the wide display keeps its stock dock.
+function dlDockGlass(clear) {
+  const platters = views("SBFloatingDockPlatterView");
+  for (let i = 0; i < platters.length; i++) {
+    try {
+      const platter = platters[i];
+      const w = platter.window();
+      const scene = w ? w.windowScene() : null;
+      if (!dlIsCover(scene)) continue;
+      whenGone(platter, "sbh_applyDockGlass", 0);
+      const hasGlass = platter.respondsToSelector_("sbh_hasGlass") ? !!platter.sbh_hasGlass() : false;
+      if (clear) {
+        if (platter.respondsToSelector_("sbh_removeGlass") && hasGlass) {
+          platter.sbh_removeGlass();
+          if (!dlDockGlassLogged) {
+            dlDockGlassLogged = true;
+            note("dock background removed");
+          }
+        }
+      } else {
+        if (platter.respondsToSelector_("sbh_applyDockGlass") && !hasGlass) platter.sbh_applyDockGlass();
+      }
+      const subs = platter.subviews();
+      for (let j = 0; j < subs.length; j++) {
+        try {
+          const part = subs[j];
+          if (String(part.class()) !== "UIImageView") continue;
+          whenGone(part, "setHidden:", 0);
+          if (!!part.isHidden() !== clear) part.setHidden_(clear);
+        } catch (e) {}
+      }
+    } catch (e) { fail("dock glass", e); }
+  }
+}
+
 function dlGesture() {
   try {
     const on = prefBool("gesture") && dlCoverW > 0;
@@ -816,6 +918,7 @@ function dlApply(tell) {
   }
 
   if (!turned) dlPlace(false);
+  dlDockGlass(true);
   if (prefBool("compactCluster") || compactTouched) {
     for (let i = 0; i < knownAppBars.length; i++) {
       try { dlAppCluster(knownAppBars[i]); } catch (e) {}
@@ -840,6 +943,7 @@ function dlCleanup() {
   dlHeldUntil = 0;
   dlRestoreAllCompact();
   compactTouched = false;
+  try { dlDockGlass(false); } catch (e) {}
   try { dlPlace(false); } catch (e) {}
   try {
     for (let i = 0; i < knownAppBars.length; i++) {
@@ -1056,7 +1160,8 @@ hook("_UISceneSafeAreaEdgeInsetConcreteResolver",
       // UIEdgeInsets = [top, left, bottom, right]
       if (p[3] > 60 && p[3] < 120 && !p[1] && !p[0] && !p[2] && dlApps() && dlClosed()) {
         const right = p[3];
-        p[1] = right;
+        // Slightly tighter left sidebar margin for apps too (84 -> 72 pt).
+        p[1] = Math.max(0, right - 12);
         p[3] = 0;
       }
     } catch (e) { fail("edge insets", e); }
@@ -1117,6 +1222,19 @@ hook("SBFolderView", "_setCurrentPageIndex:deferringPageControlUpdate:", (self, 
 hook("SBDeviceApplicationSceneViewController", "_statusBarSingleTapped:", (self, orig, gesture) => {
   note("a tap on an app's cluster");
   orig();
+});
+
+// 13b. SpringBoard lays out the status bar and may reset the foreground view's
+//      frame/transform; put the compact scale and position back in the same
+//      layout pass so the cluster does not flicker between half and full size.
+hook("STUIStatusBar", "layoutSubviews", (self, orig) => {
+  orig();
+  try { dlReapplyCompactForStatusBar(self); } catch (e) { fail("compact reapply", e); }
+});
+
+hook("STUIStatusBar", "_updateForegroundViewFrameIfNeeded", (self, orig) => {
+  orig();
+  try { dlReapplyCompactForStatusBar(self); } catch (e) { fail("compact reapply", e); }
 });
 
 // 14. Self-target of the two tap recognizers. The recognizer sends itself

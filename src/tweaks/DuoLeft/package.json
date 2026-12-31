@@ -1,7 +1,7 @@
 {
   "id": "com.martinn000.duoleft",
   "name": "DuoLeft",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
   "section": "Home Screen",
   "only": "duo",
