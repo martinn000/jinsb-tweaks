@@ -1,0 +1,11 @@
+{
+  "id": "com.martinn000.rotationlockfix",
+  "name": "RotationLockFix",
+  "version": "1.0.0",
+  "author": "martinn000",
+  "section": "System",
+  "description": "Fixes iOS 27.1 Rotation Lock not holding in some apps: when portrait orientation lock is on, the locked orientation is enforced for app scenes and SpringBoard interface orientation.",
+  "prefs": [
+    { "kind": "note", "title": "Keeps the orientation lock active while the lock is on. Apps that support the locked orientation are restricted to it; rotation-heavy apps that only support the other orientation are left alone. No settings." }
+  ]
+}

@@ -1,6 +1,6 @@
 {
  "name": "martinn000's jinsb tweaks",
- "description": "FreePIP, CameraTorch, NoHomeBar and AlwaysFocus, ported as jinsb scripts. Sources are in the src folder.",
+ "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus and RotationLockFix, ported as jinsb scripts. Sources are in the src folder.",
  "packages": [
   {
    "id": "com.martinn000.alwaysfocus",
@@ -46,6 +46,17 @@
    "file": "packages/com.martinn000.nohomebar-1.1.0.json",
    "sha256": "471fb410867dee6f47733776a20d168225bdcc958304748b583f307619b7c9fe",
    "icon": "icons/com.martinn000.nohomebar.png"
+  },
+  {
+   "id": "com.martinn000.rotationlockfix",
+   "name": "RotationLockFix",
+   "version": "1.0.0",
+   "author": "martinn000",
+   "description": "Fixes iOS 27.1 Rotation Lock not holding in some apps: when portrait orientation lock is on, the locked orientation is enforced for app scenes and SpringBoard interface orientation.",
+   "section": "System",
+   "file": "packages/com.martinn000.rotationlockfix-1.0.0.json",
+   "sha256": "a72fd9c210fb3bb0cef7d2fadc0bc5ebf14afae18a38b4625dc9ffd3e1c2b0d3",
+   "icon": "icons/com.martinn000.rotationlockfix.png"
   }
  ],
  "icon": "icon.png"

@@ -1,6 +1,6 @@
 # martinn000's jinsb tweaks
 
-A [jinsb](https://github.com/34306/jinsb) source with four tweaks:
+A [jinsb](https://github.com/34306/jinsb) source with five tweaks:
 
 | tweak | id | what it does | original / reference |
 | --- | --- | --- | --- |
@@ -8,6 +8,7 @@ A [jinsb](https://github.com/34306/jinsb) source with four tweaks:
 | **CameraTorch** | `com.martinn000.cameratorch` | Camera Control (the hardware button) toggles the native flashlight immediately, locked or unlocked. No delay, no activation step. | [elixss/CameraTorch](https://github.com/elixss/CameraTorch) (GPL-3.0) |
 | **NoHomeBar** | `com.martinn000.nohomebar` | Hides the home indicator (home bar) in SpringBoard: Home Screen, Lock Screen, apps and app switcher. Swipe-up gestures and safe areas stay native. | [sahinkaa/NoHomeBar26](https://github.com/sahinkaa/NoHomeBar26) (indicator class/method scope reference) |
 | **AlwaysFocus** | `com.martinn000.alwaysfocus` | iPhone Duo only. Keeps the hidden Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active. | original by martinn000 (CoverSheet `CSFocusQuickAction`) |
+| **RotationLockFix** | `com.martinn000.rotationlockfix` | Fixes the iOS 27.1 Rotation Lock bug where some apps still rotate: when orientation lock is on, the locked orientation is enforced for app scenes and SpringBoard interface orientation. | original by martinn000 |
 
 FreePIP and CameraTorch are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
 
@@ -77,6 +78,16 @@ iPhone Duo only (`"only": "duo"`; jinsb offers it only on that device). iOS 27.1
 - 1.0.0 also forced `retainsFocusButtonInAOD` to YES. That sent `CSQuickActionsView -_applyFocusButtonMaterial` down the AOD-material path, which called `setHidesBackground:YES` on the button; the Lock Screen therefore showed only the bare moon glyph floating over the bottom quick actions. 1.1.0 removed those AOD hooks, leaving the native glass background and slot intact.
 - 1.2.0 adds the idle-tap picker path so the always-visible button can turn a Focus mode on again.
 
+### RotationLockFix
+
+Fixes iOS 27.1's Rotation Lock leak in some apps (introduced with resizable/scene-driven orientations and the iPhone Duo's separate display orientation locks). Everything is untouched while orientation lock is off.
+
+- `-[SBOrientationLockManager isEffectivelyLocked]` now returns YES whenever `isUserLocked` is set, and `-effectiveLockedOrientation` falls back to `-userLockOrientation`. This covers the case where iOS 27.1's effective-lock check says no even though the user turned Rotation Lock on.
+- `-[SBDeviceApplicationSceneHandle supportedInterfaceOrientations]` narrows the app scene's orientation mask to the locked orientation when the app supports it; landscape-only apps while locked in portrait keep their own supported mask instead of receiving an unsupported orientation.
+- `-[SpringBoard interfaceOrientationForRawOrientation:validOrientation:ignoringHomeScreenRotationStyle:onWindowScene:]` and its underscore variant return the locked interface orientation (1 portrait, 2 upside-down, 3 landscape left, 4 landscape right) instead of the raw device orientation while locked.
+
+Orientation values are UIKit's UIInterfaceOrientation values; the mask is `1 << orientation`.
+
 ### Fixes in 1.1.0
 
 - Removed the `NSProgress` hooks used in 1.0.0 by both tweaks. Hooking Foundation methods that SpringBoard can call from background threads could crash SpringBoard (reported as a respring when taking a screenshot). CameraTorch now hooks only the Camera Control button method and FreePIP only SpringBoard's PiP controllers and `UIGestureRecognizer`.
@@ -97,7 +108,7 @@ python3 tools/make_source.py src -o .
 
 ## Testing notes
 
-The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, and AlwaysFocus's forced `showsButton`, idle Focus action creation and AOD retention hooks. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` log line.
+The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, and RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` log line.
 
 ## Credits and licenses
 
@@ -106,4 +117,5 @@ The scripts' logic was exercised with a local mock of jinsb's script prelude (ho
 - NoHomeBar indicator class/method research: sahinkaa/NoHomeBar26 — <https://github.com/sahinkaa/NoHomeBar26>.
 - jinsb by 34306 — <https://github.com/34306/jinsb> (`tools/make_source.py` and the script API).
 - AlwaysFocus by martinn000 (CoverSheet `CSFocusQuickAction` / `CSQuickActionsViewController` hooks).
-- Ports, NoHomeBar script, AlwaysFocus script and icons by martinn000.
+- RotationLockFix by martinn000 (SpringBoard orientation lock / traits hooks).
+- Ports, NoHomeBar script, AlwaysFocus script, RotationLockFix script and icons by martinn000.
