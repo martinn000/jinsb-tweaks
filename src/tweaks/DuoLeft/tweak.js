@@ -33,9 +33,8 @@
 //   * UIView animations are applied immediately (ideas block arguments are
 //     not accepted by the script bridge).
 //   * "tapWindow" is exposed as a switch (off by default).
-//   * "compactCluster" (off by default) scales the status cluster to half and
-//     puts it at the very top, to the left of the camera hole, on the cover
-//     display. It stays there whichever side the other controls use.
+//   * The status cluster is hidden in app scenes on the cover display; the
+//     Home Screen keeps the normal full-size DuoLeft cluster.
 
 const DL_LEFT = 2;          // UIRectEdgeLeft; also the bar position "leading"
 const DL_RIGHT = 8;         // UIRectEdgeRight
@@ -44,7 +43,6 @@ const DL_HIDDEN = 2;        // iconManagerContentVisibility
 const DL_CLUSTER = 88.0;    // width of the cluster on the cover display
 const DL_AXIS = 7.7;        // the cluster's box is mirrored; visible part stands 3.8 pt beside the middle
 const DL_EDGE = 16.0;       // width of the window that takes the taps
-const DL_COMPACT_GAP = 4.0; // space between the compact cluster and the camera hole
 const STATE_ENDED = 3;      // UIGestureRecognizerStateEnded
 const ZERO_RECT = [0, 0, 0, 0];
 
@@ -57,7 +55,6 @@ const DEFAULTS = {
   clusterX: 0,
   islandX: 0,
   tapWindow: false,
-  compactCluster: false,
 };
 
 // ---------------- small helpers ----------------
@@ -151,13 +148,10 @@ let dlWasClosed = false;
 let dlFirst = true;
 let dlLastSide = -1;
 const knownAppHandles = [];
-const knownAppBars = [];
+const hiddenAppClusters = [];   // { bar, inner, cluster } app status clusters hidden on the cover display
 const madeResolvers = {};
-const compactStates = [];       // { key: cluster view, stock: CGAffineTransform, compact: bool }
-let compactTouched = false;
-let dlCompactReapplying = false;
+let dlHidingAppCluster = false;
 let dlDockGlassLogged = false;
-let appClusterKept = 0;
 
 function dlLeft() {
   if (!dlEnabled) return false;
@@ -234,11 +228,9 @@ function dlLeftNow(scene) {
   } catch (e) { fail("left now", e); return false; }
 }
 
-// ---------------- compact status cluster ----------------
-// Half-size status cluster at the very top, to the left of the camera hole.
-// The full-size cluster's frame stays managed by SpringBoard; we only scale
-// the foreground view (the cluster itself) and move the otherwise untouched
-// bounds origin of the view around it, like the original's mirroring does.
+// ---------------- status cluster in apps ----------------
+// The Home Screen keeps the normal full-size cluster; in app scenes on the
+// cover display the status cluster is hidden completely.
 function dlClusterViews(bar) {
   let inner = bar;
   if (!bar.respondsToSelector_("foregroundView")) {
@@ -265,77 +257,16 @@ function dlSameTransform(a, b) {
   return true;
 }
 
-function dlScaledTransform(t, s) {
-  // CGAffineTransformScale(t, s, s)
-  return [t[0] * s, t[1] * s, t[2] * s, t[3] * s, t[4], t[5]];
-}
-
-function dlCompactState(cluster, inner) {
-  let state = pairFind(compactStates, cluster);
-  if (!state && inner) {
-    for (let i = 0; i < compactStates.length; i++) {
-      if (compactStates[i].inner && same(compactStates[i].inner, inner)) {
-        state = compactStates[i];
-        state.key = cluster;                 // SpringBoard exchanged the cluster view
-        break;
-      }
-    }
-  }
-  if (state) return state;
-  if (compactStates.length >= 32) {
-    const old = compactStates.shift();
-    if (old && old.compact) {
-      try { old.key.call("setBounds:", old.stockBounds); } catch (e) {}
-      try { old.key.call("setTransform:", old.stock); } catch (e) {}
-    }
-  }
-  let stockBounds = [0, 0, 0, 0];
+// Earlier versions of this port scaled the foreground view; put any leftover
+// transform back to normal (the cluster itself is transformed by UIKit only
+// for this tweak).
+function dlNormalizeCluster(cluster) {
+  if (!cluster) return;
   try {
-    const b = cluster.bounds();
-    stockBounds = [Number(b[0]), Number(b[1]), Number(b[2]), Number(b[3])];
+    if (!dlSameTransform(dlTransformOf(cluster), [1, 0, 0, 1, 0, 0])) {
+      cluster.call("setTransform:", [1, 0, 0, 1, 0, 0]);
+    }
   } catch (e) {}
-  state = {
-    key: cluster,
-    inner: inner || null,
-    stock: dlTransformOf(cluster),
-    stockBounds: stockBounds,
-    around: null,
-    scene: null,
-    compact: false,
-  };
-  compactStates.push(state);
-  return state;
-}
-
-function dlFindCompactState(cluster) {
-  if (!cluster) return null;
-  for (let i = 0; i < compactStates.length; i++) {
-    if (same(compactStates[i].key, cluster)) return compactStates[i];
-  }
-  return null;
-}
-
-function dlFindCompactStateByInner(inner) {
-  if (!inner) return null;
-  for (let i = 0; i < compactStates.length; i++) {
-    if (compactStates[i].inner && same(compactStates[i].inner, inner)) return compactStates[i];
-  }
-  return null;
-}
-
-function dlRestoreStateTransform(state) {
-  if (!state || !state.compact) return;
-  try { state.key.call("setBounds:", state.stockBounds); } catch (e) {}
-  try { state.key.call("setTransform:", state.stock); } catch (e) {}
-  state.compact = false;
-}
-
-function dlRestoreCompactCluster(cluster) {
-  dlRestoreStateTransform(dlFindCompactState(cluster));
-}
-
-function dlRestoreAllCompact() {
-  for (let i = 0; i < compactStates.length; i++) dlRestoreStateTransform(compactStates[i]);
 }
 
 function dlClusterOnCover(bar, size, scene) {
@@ -343,99 +274,73 @@ function dlClusterOnCover(bar, size, scene) {
   return dlCoverW > 0 && Math.abs(size[0] - dlCoverW) < 0.5 && Math.abs(size[1] - dlCoverH) < 0.5;
 }
 
-// Apply/keep the half-size transform and the top-left-of-camera position.
-// SpringBoard re-lays out the status bar and can reset the cluster's frame or
-// transform; the status bar hooks call this again right after their original
-// method, so the cluster never flashes back to full size for a frame.
-function dlPositionCompactState(state, announce) {
-  if (!state || !state.compact || !state.around || !state.scene) return;
-  if (dlCompactReapplying) return;
-  dlCompactReapplying = true;
+function dlSetClusterHidden(cluster, hidden) {
+  if (!cluster) return;
+  if (dlHidingAppCluster) return;
+  dlHidingAppCluster = true;
   try {
-    const cluster = state.key;
-    const around = state.around;
-    const sb = cluster.bounds();
-    if (Math.abs(Number(sb[2]) - state.stockBounds[2]) > 0.5 ||
-        Math.abs(Number(sb[3]) - state.stockBounds[3]) > 0.5) {
-      cluster.call("setBounds:", state.stockBounds);
-    }
-    const wanted = dlScaledTransform(state.stock, 0.5);
-    if (!dlSameTransform(dlTransformOf(cluster), wanted)) cluster.call("setTransform:", wanted);
-    const camera = dlCamera(state.scene);
-    if (rectEmpty(camera)) return;
-    const cb = cluster.bounds();
-    let f = cluster.call("convertRect:toView:", cb, around);
-    f = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
-    const width = f[2], height = f[3];
-    if (!(width > 0) || !(height > 0)) return;
-    let targetX = Number(camera[0]) - DL_COMPACT_GAP - width + prefNum("clusterX");
-    const maxX = Math.max(0, dlCoverW - width);
-    if (targetX < 0) targetX = 0;
-    if (targetX > maxX) targetX = maxX;
-    const targetY = 0;              // very top of the cover display
-    const ab = around.bounds();
-    const ox = f[0] - targetX;
-    const oy = f[1] - targetY;
-    if (Math.abs(Number(ab[0]) - ox) > 0.25 || Math.abs(Number(ab[1]) - oy) > 0.25) {
-      around.call("setBounds:", [ox, oy, Number(ab[2]), Number(ab[3])]);
-    }
-    if (announce) note("status cluster compacted at the top left of the camera");
-  } catch (e) { fail("compact position", e); }
-  finally { dlCompactReapplying = false; }
+    if (!!cluster.isHidden() !== hidden) cluster.setHidden_(hidden);
+  } catch (e) { fail("hide app cluster", e); }
+  finally { dlHidingAppCluster = false; }
 }
 
-function dlReapplyCompactForStatusBar(sb) {
-  if (!dlEnabled || !prefBool("compactCluster") || dlCompactReapplying) return;
+function dlHideAppCluster(bar) {
+  if (!dlEnabled || !bar) return;
   try {
-    if (!sb || !sb.respondsToSelector_("foregroundView")) return;
+    const around = bar.superview();
+    if (!around) return;
+    const ab = around.bounds();
+    const size = [Number(ab[2]), Number(ab[3])];
+    let scene = null;
+    try {
+      const w = bar.window();
+      scene = w ? w.windowScene() : null;
+    } catch (e) {}
+    if (!dlClusterOnCover(bar, size, scene)) return;      // wide display: left alone
+    const pair = dlClusterViews(bar);
+    const cluster = pair.cluster;
+    const inner = pair.inner;
+    if (!cluster) return;
+    dlNormalizeCluster(cluster);
+    let entry = null;
+    for (let i = 0; i < hiddenAppClusters.length; i++) {
+      const e = hiddenAppClusters[i];
+      if ((e.cluster && same(e.cluster, cluster)) || (inner && e.inner && same(e.inner, inner))) {
+        entry = e;
+        break;
+      }
+    }
+    if (!entry) {
+      if (hiddenAppClusters.length >= 32) hiddenAppClusters.shift();
+      entry = { bar: bar, inner: inner || null, cluster: cluster };
+      hiddenAppClusters.push(entry);
+    } else {
+      entry.bar = bar;
+      entry.inner = inner || entry.inner;
+      entry.cluster = cluster;
+    }
+    dlSetClusterHidden(cluster, true);
+  } catch (e) { fail("app cluster", e); }
+}
+
+// Re-hide after SpringBoard lays out an app status bar, in case it set the
+// cluster visible again in the same pass.
+function dlRehideAppStatusBar(sb) {
+  if (!dlEnabled || dlHidingAppCluster || !sb) return;
+  try {
+    let entry = null;
+    for (let i = 0; i < hiddenAppClusters.length; i++) {
+      const e = hiddenAppClusters[i];
+      if (e.inner && same(e.inner, sb)) { entry = e; break; }
+    }
+    if (!entry) return;
+    if (!sb.respondsToSelector_("foregroundView")) return;
     const cluster = sb.foregroundView();
     if (!cluster) return;
-    let state = dlFindCompactState(cluster);
-    if (!state) state = dlFindCompactStateByInner(sb);
-    if (!state || !state.compact) return;
-    if (!same(state.key, cluster)) {
-      state.key = cluster;
-      const b = cluster.bounds();
-      state.stockBounds = [Number(b[0]), Number(b[1]), Number(b[2]), Number(b[3])];
-    }
-    dlPositionCompactState(state, false);
-  } catch (e) { fail("compact reapply", e); }
-}
-
-// Returns true when the compact placement handled this cluster (so the normal
-// side-mirroring must not run). scene may be null for a not-yet-attached app
-// status bar; the cover display is then recognised by its size.
-function dlCompactCluster(bar, around, scene, size) {
-  if (!dlEnabled || !prefBool("compactCluster")) {
-    dlRestoreAllCompact();
-    return false;
-  }
-  if (!dlClusterOnCover(bar, size, scene)) {
-    const pair0 = dlClusterViews(bar);
-    if (pair0.cluster) dlRestoreCompactCluster(pair0.cluster);
-    return false;
-  }
-  if (!upright(size)) {
-    const pair1 = dlClusterViews(bar);
-    if (pair1.cluster) dlRestoreCompactCluster(pair1.cluster);
-    return false;
-  }
-  const pair = dlClusterViews(bar);
-  const cluster = pair.cluster;
-  if (!cluster) return true;        // not laid out yet: leave it stock until it is
-  const coverScene = scene || dlCoverScene;
-  if (!coverScene) return false;
-  if (rectEmpty(dlCamera(coverScene))) return false;
-
-  const state = dlCompactState(cluster, pair.inner);
-  const wasCompact = state.compact;
-  state.around = around;
-  state.scene = coverScene;
-  state.inner = pair.inner || state.inner;
-  state.compact = true;
-  compactTouched = true;
-  dlPositionCompactState(state, !wasCompact);
-  return true;
+    entry.cluster = cluster;
+    dlNormalizeCluster(cluster);
+    dlSetClusterHidden(cluster, true);
+  } catch (e) { fail("app cluster", e); }
 }
 
 // ---------------- shifting views ----------------
@@ -513,7 +418,10 @@ function dlCluster(win) {
     const ab = around.bounds();
     const size = [Number(ab[2]), Number(ab[3])];
     const scene = win.windowScene();
-    if (dlCompactCluster(bar, around, scene, size)) return;
+    try {
+      const pair = dlClusterViews(bar);
+      if (pair.cluster) dlNormalizeCluster(pair.cluster);
+    } catch (e) {}
     const dx = upright(size) && dlLeftNow(scene) ? dlClusterShift(bar, around) : 0;
     if (dlShift(around, dx, 0, true)) note("status cluster moved by " + fmt(dx) + " pt");
   } catch (e) { fail("cluster", e); }
@@ -577,50 +485,9 @@ function dlGrid(lists, top, under) {
 }
 
 // ---------------- clusters of apps ----------------
-function dlOnCover(view, size) {
-  try {
-    const w = view.window();
-    const scene = w ? w.windowScene() : null;
-    if (scene) return dlIsCover(scene);
-  } catch (e) {}
-  return dlCoverW > 0 && Math.abs(size[0] - dlCoverW) < 0.5 && Math.abs(size[1] - dlCoverH) < 0.5;
-}
-
-function dlMirrored(f) {
-  const w = Number(f[2]);
-  if (w <= 0 || dlCoverW <= 0 || Number(f[0]) + w > dlCoverW / 2) return false;
-  f[0] = dlCoverW - (Number(f[0]) + w);
-  return true;
-}
-
-function dlAppCluster(bar) {
-  if (!bar) return;
-  if (dlEnabled && knownAppBars.length < 24 && !inList(knownAppBars, bar)) {
-    knownAppBars.push(bar);                 // to re-apply compact mode / restore on switch-off
-  }
-  const around = bar.superview();
-  if (!around) return;
-  const ab = around.bounds();
-  const size = [Number(ab[2]), Number(ab[3])];
-  let scene = null;
-  try {
-    const w = bar.window();
-    scene = w ? w.windowScene() : null;
-  } catch (e) {}
-  if (dlCompactCluster(bar, around, scene, size)) return;
-  const dx = dlApps() && upright(size) && dlClusterOnCover(bar, size, scene) ? dlClusterShift(bar, around) : 0;
-  if (!dlShift(around, dx, 0, appClusterKept < 60)) return;
-  if (appClusterKept++ < 60) note("an app's status cluster moved by " + fmt(dx) + " pt");
-  if (prefBool("compactCluster")) return;
-  let inner = bar;
-  if (!bar.respondsToSelector_("avoidanceFrame")) {
-    const subs = bar.subviews();
-    inner = subs && subs.length ? subs[0] : null;
-  }
-  if (!dx || !inner || !inner.respondsToSelector_("avoidanceFrame")) return;
-  const f = inner.avoidanceFrame();
-  if (dlMirrored(f)) inner.call("setAvoidanceFrame:", f);
-}
+// The status cluster is not shown at all inside app scenes on the cover
+// display; it is only left visible on the Home Screen.
+function dlAppCluster(bar) { dlHideAppCluster(bar); }
 
 // ---------------- search for SpringBoard's views ----------------
 function dlSearch() {
@@ -919,11 +786,11 @@ function dlApply(tell) {
 
   if (!turned) dlPlace(false);
   dlDockGlass(true);
-  if (prefBool("compactCluster") || compactTouched) {
-    for (let i = 0; i < knownAppBars.length; i++) {
-      try { dlAppCluster(knownAppBars[i]); } catch (e) {}
-    }
-    if (!prefBool("compactCluster")) compactTouched = false;
+  for (let i = 0; i < hiddenAppClusters.length; i++) {
+    const entry = hiddenAppClusters[i];
+    if (!entry.cluster) continue;
+    dlNormalizeCluster(entry.cluster);
+    dlSetClusterHidden(entry.cluster, true);
   }
   dlGesture();
   dlCatchTap();
@@ -941,19 +808,15 @@ function dlCleanup() {
   dlEnabled = false;
   dlHeld = null;
   dlHeldUntil = 0;
-  dlRestoreAllCompact();
-  compactTouched = false;
   try { dlDockGlass(false); } catch (e) {}
   try { dlPlace(false); } catch (e) {}
-  try {
-    for (let i = 0; i < knownAppBars.length; i++) {
-      try { dlAppCluster(knownAppBars[i]); } catch (e) {}
+  for (let i = 0; i < hiddenAppClusters.length; i++) {
+    const entry = hiddenAppClusters[i];
+    if (entry.cluster) {
+      dlNormalizeCluster(entry.cluster);
+      dlSetClusterHidden(entry.cluster, false);
     }
-    const wrappers = views("STUIStatusBar_Wrapper");
-    for (let i = 0; i < wrappers.length; i++) {
-      try { dlAppCluster(wrappers[i]); } catch (e) {}
-    }
-  } catch (e) {}
+  }
   // The phone ships with the dock on the right edge (8); put it back.
   try {
     for (let i = 0; i < dlDocks.length; i++) {
@@ -1056,8 +919,7 @@ hook("SBSystemApertureViewController", "_magiciansCurtainFrame", (self, orig) =>
 hook("SBControlCenterController", "_trailingStatusBarRegionAnchorsToRightEdge", (self, orig) => {
   const right = !!orig();
   try {
-    // With the compact cluster beside the camera it stays on the right side.
-    if (right && !prefBool("compactCluster") && dlLeftNow(self._windowScene())) return false;
+    if (right && dlLeftNow(self._windowScene())) return false;
   } catch (e) { fail("control center", e); }
   return right;
 });
@@ -1078,9 +940,7 @@ hook("SBWindowSceneStatusBarManager", "setAvoidanceFrame:reason:statusBar:animat
       const maxX = arr[0] + arr[2];
       const sbw = self.statusBarWindow();
       const scene = sbw ? sbw.windowScene() : null;
-      if (!prefBool("compactCluster") && arr[2] > 0 && maxX < 300 && dlIsCover(scene)) {
-        arr[0] = dlCoverW - maxX;
-      }
+      if (arr[2] > 0 && maxX < 300 && dlIsCover(scene)) arr[0] = dlCoverW - maxX;
     } catch (e) { fail("avoidance", e); }
     orig(arr, reason, bar, settings, options);
   });
@@ -1173,8 +1033,7 @@ hook("SBSceneRegionsUpdater", "_statusBarOcclusionFrame", (self, orig) => {
   const f = orig();
   try {
     const scene = self.windowScene();
-    // The compact cluster is near the camera on the right, not at the left edge.
-    if (!prefBool("compactCluster") && dlApps() && dlCoverW > 0 && f[2] > 0 && f[2] < 140 &&
+    if (dlApps() && dlCoverW > 0 && f[2] > 0 && f[2] < 140 &&
         f[0] > dlCoverW / 2 && Math.abs((f[0] + f[2]) - dlCoverW) < 1 && dlIsCover(scene)) {
       const out = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
       out[0] = dlCoverW - (out[0] + out[2]);
@@ -1224,17 +1083,16 @@ hook("SBDeviceApplicationSceneViewController", "_statusBarSingleTapped:", (self,
   orig();
 });
 
-// 13b. SpringBoard lays out the status bar and may reset the foreground view's
-//      frame/transform; put the compact scale and position back in the same
-//      layout pass so the cluster does not flicker between half and full size.
+// 13b. SpringBoard lays out app status bars too: keep the app's status cluster
+//      hidden after its own layout in the same pass, so it cannot flash back.
 hook("STUIStatusBar", "layoutSubviews", (self, orig) => {
   orig();
-  try { dlReapplyCompactForStatusBar(self); } catch (e) { fail("compact reapply", e); }
+  try { dlRehideAppStatusBar(self); } catch (e) { fail("app cluster", e); }
 });
 
 hook("STUIStatusBar", "_updateForegroundViewFrameIfNeeded", (self, orig) => {
   orig();
-  try { dlReapplyCompactForStatusBar(self); } catch (e) { fail("compact reapply", e); }
+  try { dlRehideAppStatusBar(self); } catch (e) { fail("app cluster", e); }
 });
 
 // 14. Self-target of the two tap recognizers. The recognizer sends itself
