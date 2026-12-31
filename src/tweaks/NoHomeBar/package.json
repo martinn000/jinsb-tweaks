@@ -1,0 +1,11 @@
+{
+  "id": "com.martinn000.nohomebar",
+  "name": "NoHomeBar",
+  "version": "1.0.0",
+  "author": "martinn000; indicator scope informed by sahinkaa/NoHomeBar26",
+  "section": "System",
+  "description": "Hides the home indicator (home bar) on the Home Screen, Lock Screen, in apps and in the app switcher, while keeping swipe-up gestures and safe areas native.",
+  "prefs": [
+    { "kind": "note", "title": "Only the visual home indicator is hidden. Swipe up, app switching, keyboard spacing and safe areas are unchanged. Turn the tweak off in jinsb's Tweaks tab to show the bar again." }
+  ]
+}

@@ -1,13 +1,14 @@
 # martinn000's jinsb tweaks
 
-A [jinsb](https://github.com/34306/jinsb) source with two tweaks ported from Theos/Cydia tweaks:
+A [jinsb](https://github.com/34306/jinsb) source with three tweaks:
 
-| tweak | id | what it does | original |
+| tweak | id | what it does | original / reference |
 | --- | --- | --- | --- |
 | **FreePIP** | `com.martinn000.freepip` | Un-snaps and scales the Picture-in-Picture window freely: drag it anywhere, pinch to resize without limit, long-press it to lock/unlock. | [sohsatoh/FreePIP](https://github.com/sohsatoh/FreePIP) (GPL-3.0) |
 | **CameraTorch** | `com.martinn000.cameratorch` | Camera Control (the hardware button) toggles the native flashlight immediately, locked or unlocked. No delay, no activation step. | [elixss/CameraTorch](https://github.com/elixss/CameraTorch) (GPL-3.0) |
+| **NoHomeBar** | `com.martinn000.nohomebar` | Hides the home indicator (home bar) in SpringBoard: Home Screen, Lock Screen, apps and app switcher. Swipe-up gestures and safe areas stay native. | [sahinkaa/NoHomeBar26](https://github.com/sahinkaa/NoHomeBar26) (indicator class/method scope reference) |
 
-Both are GPL-3.0; see `LICENSE`. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
+FreePIP and CameraTorch are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
 
 ## Use it in jinsb
 
@@ -56,6 +57,15 @@ The original app uses Terminus (kernel read/write + a SpringBoard RemoteCall) to
 
 No kernel exploit, RemoteCall, boot marker or activation step is needed in jinsb.
 
+### NoHomeBar
+
+Hides only the visual home indicator. On iOS 26/27 SpringBoard's `SBHomeGrabberView` creates the app/system indicator leaves with `-_newPillView` and `-_newHomeAffordanceView`, and CoverSheet's `CSHomeAffordanceView` creates the lock-screen ones with `-_newHomeAffordanceView`, `-_newStaticColorPillView`, `-_newLumaDodgePillView` and `-_newAlwaysOnHomeAffordancePillView`. The returned views are the concrete visual classes `MTLumaDodgePillView`, `MTStaticColorPillView`, `CSAlwaysOnHomeAffordancePillView` and `SBFHomeAffordanceView`.
+
+- Each factory method is hooked: its result is remembered, `setAlpha:` is set to 0 on it at creation, and the original result registers pass straight back to SpringBoard.
+- `-[setAlpha:]` is hooked on those four concrete visual classes only (never on `UIView` globally). A remembered home-indicator view always receives `alpha = 0`; every other view of those classes keeps its original alpha.
+- Parent home-gesture containers, frames, safe areas, hit testing, keyboard spacing and swipe-up/app-switcher gestures are untouched.
+- `CSHomeAffordanceView` lives in CoverSheet, which may load after jinsb starts; the script retries hook installation for up to 30 seconds and stops once all classes are present.
+
 ### Fixes in 1.1.0
 
 - Removed the `NSProgress` hooks used in 1.0.0 by both tweaks. Hooking Foundation methods that SpringBoard can call from background threads could crash SpringBoard (reported as a respring when taking a screenshot). CameraTorch now hooks only the Camera Control button method and FreePIP only SpringBoard's PiP controllers and `UIGestureRecognizer`.
@@ -73,11 +83,12 @@ python3 tools/make_source.py src -o .
 
 ## Testing notes
 
-The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, and CameraTorch's immediate-toggle press case. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` log line.
+The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` log line.
 
 ## Credits and licenses
 
 - FreePIP by Soh Satoh — <https://github.com/sohsatoh/FreePIP>, GPL-3.0.
 - CameraTorch by elixss — <https://github.com/elixss/CameraTorch>, GPL-3.0.
+- NoHomeBar indicator class/method research: sahinkaa/NoHomeBar26 — <https://github.com/sahinkaa/NoHomeBar26>.
 - jinsb by 34306 — <https://github.com/34306/jinsb> (`tools/make_source.py` and the script API).
-- Ports and icons by martinn000.
+- Ports, NoHomeBar script and icons by martinn000.

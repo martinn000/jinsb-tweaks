@@ -1,6 +1,6 @@
 {
  "name": "martinn000's jinsb tweaks",
- "description": "FreePIP and CameraTorch, ported as jinsb scripts. Sources are in the src folder.",
+ "description": "FreePIP, CameraTorch and NoHomeBar, ported as jinsb scripts. Sources are in the src folder.",
  "packages": [
   {
    "id": "com.martinn000.cameratorch",
@@ -23,6 +23,17 @@
    "file": "packages/com.martinn000.freepip-1.1.0.json",
    "sha256": "60a9618cfc526757e243388d4722535fca94fead029a95cbd09b1a36d73f2612",
    "icon": "icons/com.martinn000.freepip.png"
+  },
+  {
+   "id": "com.martinn000.nohomebar",
+   "name": "NoHomeBar",
+   "version": "1.0.0",
+   "author": "martinn000; indicator scope informed by sahinkaa/NoHomeBar26",
+   "description": "Hides the home indicator (home bar) on the Home Screen, Lock Screen, in apps and in the app switcher, while keeping swipe-up gestures and safe areas native.",
+   "section": "System",
+   "file": "packages/com.martinn000.nohomebar-1.0.0.json",
+   "sha256": "6986dde2af8c5d08976fe608c50225849aca1da64a26da4808e92e476ba31eb6",
+   "icon": "icons/com.martinn000.nohomebar.png"
   }
  ],
  "icon": "icon.png"
