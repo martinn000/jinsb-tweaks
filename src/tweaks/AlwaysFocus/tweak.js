@@ -15,8 +15,14 @@
 //   * hooks -[CSQuickActionsViewController _validateActions] to create a
 //     CSFocusQuickAction with focusMode nil if CoverSheet has not created one
 //     yet (initWithFocusMode:delegate: with nil is accepted by the class, and
-//     its symbolName/selectedSymbolName have nil fallbacks);
-//   * keeps the Focus button retained in Always-On Display as well.
+//     its symbolName/selectedSymbolName have nil fallbacks).
+//
+// 1.0.0 also forced retainsFocusButtonInAOD to YES. That made
+// CSQuickActionsView -_applyFocusButtonMaterial call setHidesBackground:YES on
+// the button (the AOD material setting), so on the Lock Screen the glass
+// background disappeared and only the moon glyph floated over the bottom
+// controls. 1.1.0 leaves the native AOD material/focus-button retention logic
+// alone, so the button keeps its native glass background and slot.
 //
 // Everything hooked here is CoverSheet UI on SpringBoard's main thread. No
 // focus behavior, DND state, safe areas, or other lock-screen buttons are
@@ -24,7 +30,6 @@
 
 const FOCUS_ACTION = "CSFocusQuickAction";
 const CONTROLLER = "CSQuickActionsViewController";
-const COMPONENT = "CSQuickActionsComponent";
 
 let created = [];                 // keep injected actions alive for the JS side too
 
@@ -50,20 +55,12 @@ if (cls(FOCUS_ACTION) && cls(CONTROLLER)) {
   hook(FOCUS_ACTION, "showsButton", (self, orig) => true);
 
   // CoverSheet builds its actions here. Make sure the Focus action exists
-  // before the original syncs the actions to CSQuickActionsView.
+  // before the original syncs the actions to CSQuickActionsView and lays out
+  // the native focus button (background material, slot, frame).
   hook(CONTROLLER, "_validateActions", (self, orig) => {
     ensureFocusAction(self);
     orig();
   });
-
-  // Keep the Focus button during Always-On Display dimming as well.
-  hook(CONTROLLER, "setRetainsFocusButtonInAOD:", (self, orig, value) => {
-    orig(true);
-  });
-}
-
-if (cls(COMPONENT)) {
-  hook(COMPONENT, "retainsFocusButtonInAOD", (self, orig) => true);
 }
 
 log("AlwaysFocus ready on iOS " + device.system + " (" + device.model + ")");

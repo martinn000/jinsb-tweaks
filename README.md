@@ -72,15 +72,16 @@ Hides only the visual home indicator. On iOS 26/27 SpringBoard's `SBHomeGrabberV
 iPhone Duo only (`"only": "duo"`; jinsb offers it only on that device). iOS 27.1+ puts a Focus quick action above the Lock Screen's bottom controls, but CoverSheet's `CSFocusQuickAction -showsButton` returns YES only while a Focus mode is active, so it is hidden otherwise.
 
 - `-[CSFocusQuickAction showsButton]` is hooked to return YES, so CoverSheet's own quick-actions button stays visible with its fallback Focus symbol even when no Focus is active.
-- `-[CSQuickActionsViewController _validateActions]` is hooked to create a `CSFocusQuickAction` with `initWithFocusMode:nil delegate:controller` and store it in the controller's `_focusAction` ivar through KVC if CoverSheet has not created one yet; the original `_validateActions` then passes it to `CSQuickActionsView -setFocusAction:` and builds the button.
-- `-[CSQuickActionsViewController setRetainsFocusButtonInAOD:]` and `-[CSQuickActionsComponent retainsFocusButtonInAOD]` are forced to YES so the button is kept during Always-On Display dimming too.
+- `-[CSQuickActionsViewController _validateActions]` is hooked to create a `CSFocusQuickAction` with `initWithFocusMode:nil delegate:controller` and store it in the controller's `_focusAction` ivar through KVC if CoverSheet has not created one yet; the original `_validateActions` then passes it to `CSQuickActionsView -setFocusAction:` and builds the button with its native layout, slot and glass background.
 - Tapping the button still goes through CoverSheet's own Focus picker/toggle; Focus state and other Lock Screen controls are untouched. On builds without `CSFocusQuickAction` the hooks are skipped cleanly.
+- 1.0.0 also forced `retainsFocusButtonInAOD` to YES. That sent `CSQuickActionsView -_applyFocusButtonMaterial` down the AOD-material path, which called `setHidesBackground:YES` on the button; the Lock Screen therefore showed only the bare moon glyph floating over the bottom quick actions. 1.1.0 removes those AOD hooks, leaving the native glass background and slot intact.
 
 ### Fixes in 1.1.0
 
 - Removed the `NSProgress` hooks used in 1.0.0 by both tweaks. Hooking Foundation methods that SpringBoard can call from background threads could crash SpringBoard (reported as a respring when taking a screenshot). CameraTorch now hooks only the Camera Control button method and FreePIP only SpringBoard's PiP controllers and `UIGestureRecognizer`.
 - CameraTorch now toggles the flashlight with no delay instead of waiting 0.45 s for a possible second click.
 - NoHomeBar 1.1.0: Lock Screen indicator views that were not returned through the hooked factories stayed visible (factory-marker check missed them). `setAlpha:` on the four home-indicator visual classes now clamps every instance to 0, and the delayed CoverSheet/MaterialKit hook retry window is extended from 30 s to 20 minutes.
+- AlwaysFocus 1.1.0: removed the forced `retainsFocusButtonInAOD` hooks that stripped the Focus button's glass background and left only the moon icon; the button now uses CoverSheet's native quick-action appearance.
 
 ## Rebuilding the JSON
 
