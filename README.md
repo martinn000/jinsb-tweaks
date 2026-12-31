@@ -1,6 +1,6 @@
 # martinn000's jinsb tweaks
 
-A [jinsb](https://github.com/34306/jinsb) source with five tweaks:
+A [jinsb](https://github.com/34306/jinsb) source with six tweaks:
 
 | tweak | id | what it does | original / reference |
 | --- | --- | --- | --- |
@@ -9,14 +9,15 @@ A [jinsb](https://github.com/34306/jinsb) source with five tweaks:
 | **NoHomeBar** | `com.martinn000.nohomebar` | Hides the home indicator (home bar) in SpringBoard: Home Screen, Lock Screen, apps and app switcher. Swipe-up gestures and safe areas stay native. | [sahinkaa/NoHomeBar26](https://github.com/sahinkaa/NoHomeBar26) (indicator class/method scope reference) |
 | **AlwaysFocus** | `com.martinn000.alwaysfocus` | iPhone Duo only. Keeps the hidden Lock Screen Focus (Do Not Disturb) quick action visible at all times, even when no Focus mode is active. | original by martinn000 (CoverSheet `CSFocusQuickAction`) |
 | **RotationLockFix** | `com.martinn000.rotationlockfix` | Fixes the iOS 27.1 Rotation Lock bug where some apps still rotate: when orientation lock is on, the locked orientation is enforced for app scenes and SpringBoard interface orientation. | original by martinn000 |
+| **DuoLeft** | `com.martinn000.duoleft` | iPhone Duo only. Moves the closed phone's dock, status cluster, Dynamic Island, home screen layout/widgets/App Library and app controls to the left side. Double-tap the opposite edge to switch sides. | [elixss/DuoLeft](https://github.com/elixss/DuoLeft) (GPL-3.0) |
 
-FreePIP and CameraTorch are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
+FreePIP, CameraTorch and DuoLeft are GPL-3.0; see `LICENSE`. NoHomeBar is an original jinsb script by martinn000 written around the SpringBoard/CoverSheet factory and visual classes described in NoHomeBar26's research; no NoHomeBar26 source was copied. The tweak sources are in `src/tweaks/` and the generated source that jinsb reads is at the repository root.
 
 ## Use it in jinsb
 
 1. Create a GitHub repository (for example `jinsb-tweaks`), push this folder to it, and turn on **Settings → Pages → Deploy from a branch → `main` / `(root)`**.
 2. The source URL is `https://<user>.github.io/<repo>/` — with the example names, `https://martinn000.github.io/jinsb-tweaks/`. (The shorter `raw.githubusercontent.com/.../main/repo.json` also works if you do not want Pages.)
-3. In jinsb open **Sources**, add that URL, then install **FreePIP** and/or **CameraTorch** from the source. Both are SpringBoard tweaks; they can be switched on/off in jinsb's Tweaks tab.
+3. In jinsb open **Sources**, add that URL, then install the tweaks you want (for example FreePIP, CameraTorch or DuoLeft). They are SpringBoard tweaks; they can be switched on/off in jinsb's Tweaks tab.
 
 `repo.json` lists the packages; `packages/<id>-<version>.json` holds each script and its SHA-256 in `repo.json`; `icons/` and `icon.png` hold the PNGs.
 
@@ -88,6 +89,26 @@ Fixes iOS 27.1's Rotation Lock leak in some apps (introduced with resizable/scen
 
 Orientation values are UIKit's UIInterfaceOrientation values; the mask is `1 << orientation`.
 
+### DuoLeft
+
+A port of **elixss/DuoLeft** (GPL-3.0; the 0.1.0-alpha.3 source plus its unreleased home-screen page-hold change), the iPhone Duo tweak for the closed phone's left hand. It is offered only on iPhone Duo (`"only": "duo"`); the wide display and the open phone are left alone. The original's hooks are ported to jinsb's `hook()` and all defaults are in the package settings.
+
+- **Dock:** `-SBHomeScreenController _verticalDockEdgeForScreenRegion:` answers the left edge for the home region, and `SBFloatingDockController -setDockEdge:animated:` / `SBRootFolderView -setDockEdge:` move the dock and home screen pages to the configured side.
+- **Status cluster & Dynamic Island:** the bounds origin of the views around `SBStatusBarWindow`'s status bar and `SBSystemApertureViewController`'s view is moved so the cluster and Dynamic Island are mirrored to the left. The island's black camera disc is moved off-screen while the island is on the left. Cluster and island shift back with their width/height intact when the side is right.
+- **Home screen / App Library / widget page:** `SBIconListGridLayoutConfiguration -portraitLayoutInsets` is swapped from `{top, 27, bottom, 115}` to the left column, and the search bar content bounds are mirrored from `SBHSearchBar -_contentBoundsForBounds:`.
+- **App layout:** `SBDeviceApplicationSceneHandle -_barPositionResolverForVerticallyCompact:isContinuityDisplay:` returns a `_UISceneBarPositionResolver` with leading/left bars; the app status cluster is moved and its avoidance frame / occlusion frame mirrored; the `_UISceneSafeAreaCornerInsetConcreteResolver` and `_UISceneSafeAreaEdgeInsetConcreteResolver` init hooks swap the cluster's corner and the 84 pt right edge inset to the left; `SBStatusBarReusePool -coordinateSpaceForHostedStatusBar:` and `SBWindowSceneStatusBarManager -setAvoidanceFrame:reason:statusBar:animationSettings:options:` handle the moved cluster; `SBControlCenterController -_trailingStatusBarRegionAnchorsToRightEdge` allows pulling Control Center from the left cluster.
+- **Switching sides:** a transparent `UIWindow` strip at the opposite edge takes a double-tap (the same idea as DuoMirror's Reachability trigger), and an optional `tapWindow` window over an app's status cluster opens Control Center when tapped, as the original's hidden `tapWindow` option did.
+- **Settings:** `Controls on the left`, `Double-tap an edge to switch sides`, `Inside apps`, `Keep the camera corner free in apps`, `Start icons below the camera`, `Clock and status` (-12 to 12 pt), `Dynamic Island` (-12 to 12 pt), and `Extra tap window...`.
+
+Differences from the original app tweak, because of the jinsb script API:
+
+- A script cannot add `%new` methods to `UIWindow`, so both tap windows use a `UITapGestureRecognizer` as its own target (the FreePIP technique: a `-setEnabled:` hook matches our recognizers by identity) instead of adding `dl_edgeTapped:` / `dl_clusterTapped:` to `UIWindow`.
+- A script cannot write the jinsb settings store, so the side changed by a double-tap lasts until the script restarts. Use the **Controls on the left** switch for a persistent side; changing any setting re-applies the current side.
+- `whenGone()` in jinsb only takes a scalar argument, not a `CGRect`. Window hiding still uses `whenGone()`, but stock bounds/insets are restored by the cleanup when the tweak is switched off (and by a respring), not by a rect dead-man message if the jinsb app is killed while the tweak is active.
+- The original's 0.35 s placement animation is applied immediately (the script bridge does not accept block arguments for SpringBoard's `UIView` animation methods).
+- App-only pieces of DuoLeft (the Shortcuts “Switch Sides” action, update checker, in-app log/credits and restart-SpringBoard button) have no script equivalent and are not part of the port; switching sides from the script is the edge double-tap or the `Controls on the left` switch.
+- Hook names from the original's 27.2.1 source that were not present in the iOS 27.1 SpringBoard binary checked here (`_statusBarSingleTapped:` and `_trailingStatusBarRegionAnchorsToRightEdge` were not found) are skipped cleanly by jinsb's `hook()`, which logs the missing selector; the rest of the layout still applies. The port was written against the original 0.1.0-alpha.3 source and checked against iOS 27.1 symbols where available; it has **not** been run on a device here.
+
 ### Fixes in 1.1.0
 
 - Removed the `NSProgress` hooks used in 1.0.0 by both tweaks. Hooking Foundation methods that SpringBoard can call from background threads could crash SpringBoard (reported as a respring when taking a screenshot). CameraTorch now hooks only the Camera Control button method and FreePIP only SpringBoard's PiP controllers and `UIGestureRecognizer`.
@@ -108,14 +129,15 @@ python3 tools/make_source.py src -o .
 
 ## Testing notes
 
-The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, and RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` log line.
+The scripts' logic was exercised with a local mock of jinsb's script prelude (hooks, timers, SpringBoard objects) covering FreePIP's lock/unlock, pan, pinch, rotation and padding hooks, CameraTorch's immediate-toggle press case, and NoHomeBar's factory result marking, alpha clamping, unmarked-view pass-through and delayed CoverSheet hook installation, AlwaysFocus's forced `showsButton`, idle action creation and picker action, RotationLockFix's lock-manager fallbacks, scene orientation mask narrowing and SpringBoard orientation mapping, and DuoLeft's cover-display detection, dock/cluster/island/grid shifts, side switching by gesture, page hold, safe-area/bar/occlusion hooks, switch-off cleanup and optional app-cluster tap window. They have **not** been run on a device here. If a private SpringBoard selector has a different name on your iOS build, jinsb's Log tab shows the hook-installation message (`hook: ... does not exist`) or the tweak's own `FreePIP:` / `CameraTorch:` / `NoHomeBar:` / `AlwaysFocus:` / `RotationLockFix:` / `DuoLeft:` log line.
 
 ## Credits and licenses
 
 - FreePIP by Soh Satoh — <https://github.com/sohsatoh/FreePIP>, GPL-3.0.
 - CameraTorch by elixss — <https://github.com/elixss/CameraTorch>, GPL-3.0.
 - NoHomeBar indicator class/method research: sahinkaa/NoHomeBar26 — <https://github.com/sahinkaa/NoHomeBar26>.
+- DuoLeft by elixss — <https://github.com/elixss/DuoLeft>, GPL-3.0; based on DuoMirror of jinsb.
 - jinsb by 34306 — <https://github.com/34306/jinsb> (`tools/make_source.py` and the script API).
 - AlwaysFocus by martinn000 (CoverSheet `CSFocusQuickAction` / `CSQuickActionsViewController` hooks).
 - RotationLockFix by martinn000 (SpringBoard orientation lock / traits hooks).
-- Ports, NoHomeBar script, AlwaysFocus script, RotationLockFix script and icons by martinn000.
+- Ports, NoHomeBar script, AlwaysFocus script, RotationLockFix script, DuoLeft script and icons by martinn000.

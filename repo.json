@@ -1,6 +1,6 @@
 {
  "name": "martinn000's jinsb tweaks",
- "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus and RotationLockFix, ported as jinsb scripts. Sources are in the src folder.",
+ "description": "FreePIP, CameraTorch, NoHomeBar, AlwaysFocus, RotationLockFix and DuoLeft, ported as jinsb scripts. Sources are in the src folder.",
  "packages": [
   {
    "id": "com.martinn000.alwaysfocus",
@@ -24,6 +24,18 @@
    "file": "packages/com.martinn000.cameratorch-1.1.0.json",
    "sha256": "f8e5b2ad53a7ae32cd550b70341c15921ce6de3a7358018ed9289ac078a98fc4",
    "icon": "icons/com.martinn000.cameratorch.png"
+  },
+  {
+   "id": "com.martinn000.duoleft",
+   "name": "DuoLeft",
+   "version": "0.1.0",
+   "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
+   "description": "iPhone Duo only. Moves the closed phone's dock, status cluster, Dynamic Island, home screen layout and app controls to the left side. Double-tap the opposite edge to switch sides.",
+   "section": "Home Screen",
+   "only": "duo",
+   "file": "packages/com.martinn000.duoleft-0.1.0.json",
+   "sha256": "c1e18f1975e9956a9c802e870cf8ee862a78869856c699cff650e69b5cdf66c6",
+   "icon": "icons/com.martinn000.duoleft.png"
   },
   {
    "id": "com.martinn000.freepip",
