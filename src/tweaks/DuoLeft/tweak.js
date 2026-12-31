@@ -4,15 +4,14 @@
 // Based on DuoMirror of jinsb (https://github.com/34306/jinsb).
 //
 // The closed two-display iPhone (iPhone19,4) for the left hand: dock, status
-// cluster, Dynamic Island and the layout of apps on the left side. Only the
-// closed phone's cover display is touched; the wide display is left alone.
+// cluster and the layout of apps on the left side. Only the closed phone's
+// cover display is touched; the wide display is left alone. The Dynamic
+// Island is always left in its normal position.
 //
 //   dock      SpringBoard asks one method for the dock's edge (UIRectEdge).
 //   cluster   its place follows the system reading direction; the bounds
 //             origin of the view around it is moved instead (SpringBoard sets
 //             frames again and again, never that origin, and touches follow).
-//   island    the same, on the view around SBSystemApertureViewController's
-//             container; its centre is mirrored, an expanded island stays.
 //   icons     take the column that gets free on the right, below the camera;
 //             the App Library and the widget page too.
 //   apps      bar position, edge/corner insets and status-bar occlusion are
@@ -54,7 +53,6 @@ const DEFAULTS = {
   cameraApps: true,
   camera: true,
   clusterX: 0,
-  islandX: 0,
   tapWindow: false,
 };
 
@@ -130,7 +128,6 @@ let dlCoverScene = null;
 let dlStockInsets = [];         // { key: config, insets: UIEdgeInsets }
 let dlDocks = [];
 let dlRoots = [];
-let dlIslands = [];
 let dlBars = [];
 let dlLibrary = [];
 let dlToday = [];
@@ -500,34 +497,6 @@ function dlShift(view, dx, dy, keep) {
   } catch (e) { fail("shift", e); return false; }
 }
 
-function dlIsland(island) {
-  if (!island) return;
-  try {
-    const view = island.view();
-    if (!view) return;
-    const vb = view.bounds();
-    const screen = [Number(vb[2]), Number(vb[3])];
-    let dx = 0;
-    if (upright(screen) && dlLeftNow(island._associatedWindowScene())) {
-      const pill = island._primaryContainerView();
-      if (pill) {
-        const c = pill.center();
-        dx = screen[0] - 2 * Number(c[0]) + prefNum("islandX");
-      }
-    }
-    const around = view.superview();
-    if (!around) return;
-    const ab = around.bounds();
-    const was = Math.abs(Number(ab[0])) > 0.001;
-    if (!dlShift(around, dx, 0, true)) return;
-    if (was !== (dx !== 0)) {
-      view.setNeedsLayout();
-      whenGone(view, "setNeedsLayout", 0);
-    }
-    note("island moved by " + fmt(dx) + " pt");
-  } catch (e) { fail("island", e); }
-}
-
 function dlClusterShift(bar, around) {
   const W = Number(around.bounds()[2]);
   let inner = bar;
@@ -637,6 +606,35 @@ function dlGrid(lists, top, under) {
 // display; it is only left visible on the Home Screen.
 function dlAppCluster(bar) { dlHideAppCluster(bar); }
 
+// The Dynamic Island is never moved by this version. Earlier versions shifted
+// the view around SBSystemApertureViewController's container to the left; put
+// its stock bounds origin back when upgrading without a respring.
+function dlNormalizeIsland() {
+  try {
+    const apertureClass = cls("SBSystemApertureViewController");
+    if (!apertureClass) return;
+    const pills = views("SBSystemApertureContainerView");
+    const seen = [];
+    for (let i = 0; i < pills.length; i++) {
+      try {
+        let r = pills[i];
+        for (let n = 0; r && n < 12 && !r.isKindOfClass_(apertureClass); n++) r = r.nextResponder();
+        if (!r || !r.isKindOfClass_(apertureClass) || inList(seen, r)) continue;
+        seen.push(r);
+        const view = r.view();
+        const around = view ? view.superview() : null;
+        if (!around) continue;
+        const b = around.bounds();
+        if (Math.abs(Number(b[0])) > 0.01) {
+          around.call("setBounds:", [0, Number(b[1]), Number(b[2]), Number(b[3])]);
+          try { view.setNeedsLayout(); } catch (e) {}
+          note("Dynamic Island restored to its normal position");
+        }
+      } catch (e) {}
+    }
+  } catch (e) {}
+}
+
 // ---------------- search for SpringBoard's views ----------------
 function dlSearch() {
   dlDocks = views("SBFloatingDockView");
@@ -655,32 +653,18 @@ function dlSearch() {
     } catch (e) {}
   }
   dlToday = today;
-  const found = [];
-  const apertureClass = cls("SBSystemApertureViewController");
-  const pills = views("SBSystemApertureContainerView");
-  for (let i = 0; i < pills.length; i++) {
-    try {
-      let r = pills[i];
-      for (let n = 0; r && n < 12 && !(apertureClass && r.isKindOfClass_(apertureClass)); n++) r = r.nextResponder();
-      if (r && apertureClass && r.isKindOfClass_(apertureClass) && !inList(found, r)) found.push(r);
-    } catch (e) {}
-  }
-  dlIslands = found;
+  dlNormalizeIsland();
   dlSearched = nowSec();
   note("found " + dlLibrary.length + " library page(s), " + dlToday.length +
        " widget page(s), " + dlDocks.length + " dock(s), " + dlRoots.length +
-       " home screen(s), " + dlBars.length + " status bar(s), " + dlIslands.length + " island(s)");
+       " home screen(s), " + dlBars.length + " status bar(s)");
 }
 
 // ---------------- placing elements ----------------
 function dlPlace(animated) {
-  // (The original animates these loops over 0.35 s; a script cannot pass
-  // a block argument to SpringBoard, so they are applied immediately.)
+  // The Dynamic Island is left in its normal position in every case.
   for (let i = 0; i < dlBars.length; i++) {
     try { dlCluster(dlBars[i]); } catch (e) { fail("cluster", e); }
-  }
-  for (let i = 0; i < dlIslands.length; i++) {
-    try { dlIsland(dlIslands[i]); } catch (e) { fail("island", e); }
   }
 }
 
@@ -1037,41 +1021,13 @@ hook("SBHomeScreenController", "_verticalDockEdgeForScreenRegion:", (self, orig,
   return edge;
 });
 
-// 2. Reposition cluster/island when an app opens or closes and "apps" is off.
+// 2. Reposition the cluster when an app opens or closes and "apps" is off.
 hook("SBHomeScreenController", "_updateStatusBarModeAssertionForContentVisibility:", (self, orig, visibility) => {
   orig();
   if (!dlApps()) {
     try { dlPlace(true); } catch (e) { fail("place", e); }
   }
   dlCatchTap();
-});
-
-// 3. The island got another shape or place: mirror it anew inside the
-//    animation SpringBoard is running.
-hook("SBSystemApertureContainerView", "_notifyGeometryObserversCenterDidChange:", (self, orig, center) => {
-  orig();
-  try {
-    for (let i = 0; i < dlIslands.length; i++) {
-      try {
-        if (dlIsCover(dlIslands[i]._associatedWindowScene())) dlIsland(dlIslands[i]);
-      } catch (e) { fail("island", e); }
-    }
-  } catch (e) { fail("island", e); }
-});
-
-// 4. The black disc over the camera waits above the screen when the island is
-//    on the left: nothing has to be covered then.
-hook("SBSystemApertureViewController", "_magiciansCurtainFrame", (self, orig) => {
-  const f = orig();
-  try {
-    const scene = self._associatedWindowScene();
-    if (dlLeftNow(scene)) {
-      const out = [Number(f[0]), Number(f[1]), Number(f[2]), Number(f[3])];
-      out[1] = -200 - out[3];
-      return out;
-    }
-  } catch (e) { fail("disc", e); }
-  return f;
 });
 
 // 5. Pulling down from the cluster opens Control Center at the left edge too.

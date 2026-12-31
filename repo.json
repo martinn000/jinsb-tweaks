@@ -28,13 +28,13 @@
   {
    "id": "com.martinn000.duoleft",
    "name": "DuoLeft",
-   "version": "0.4.0",
+   "version": "0.5.0",
    "author": "elixss; jinsb port by martinn000 (GPL-3.0)",
-   "description": "iPhone Duo only. Moves the closed phone's dock, status cluster, Dynamic Island, home screen layout, Lock Screen quick actions and app controls to the left side; hides the status cluster inside apps and on the Lock Screen. Double-tap the opposite edge to switch sides.",
+   "description": "iPhone Duo only. Moves the closed phone's dock, status cluster, home screen layout, Lock Screen quick actions and app controls to the left side; leaves the Dynamic Island normal and hides the status cluster inside apps and on the Lock Screen. Double-tap the opposite edge to switch sides.",
    "section": "Home Screen",
    "only": "duo",
-   "file": "packages/com.martinn000.duoleft-0.4.0.json",
-   "sha256": "9dfea09eb644858645ebe5ea2997566ada64a488b680f99d4217071cd05c6aa7",
+   "file": "packages/com.martinn000.duoleft-0.5.0.json",
+   "sha256": "02196a6805d52f9bee5969d9107b12e1c158a11053cb975fc31126cf7b21677c",
    "icon": "icons/com.martinn000.duoleft.png"
   },
   {
