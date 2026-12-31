@@ -22,26 +22,15 @@
 // UIUserInterfaceIdiomPad (1) there makes _itk_isiPhone() false and the
 // existing 27.1 new-pairing-flow path proceeds exactly as it does on an iPad.
 //
-// The getter is replaced with a constant through jinsb's always(): no script
-// callback runs on the attach handler's (non-main) thread, no shared
-// Foundation class is hooked, and other apps are unaffected.
-
-let installed = false;
+// This tweak runs only inside PencilPairingAngel ("app" in package.json), so
+// only that process sees the iPad idiom; other apps are unaffected. The
+// getter returns NSInteger, so it needs a regular hook: jinsb's always() only
+// accepts a constant 1 for BOOL/char return types ("which 1 does not fit").
 
 if (!cls("UIDevice")) {
   log("DuoPencil: UIDevice is not available");
+} else if (hook("UIDevice", "userInterfaceIdiom", (self, orig) => 1)) {
+  log("DuoPencil ready on iOS " + device.system + " (" + device.model + "): Apple Pencil (USB-C) pairing enabled");
 } else {
-  if (typeof always === "function") {
-    // -[UIDevice userInterfaceIdiom] -> 1 (UIUserInterfaceIdiomPad)
-    installed = !!always("UIDevice", "userInterfaceIdiom", 1);
-  }
-  if (!installed && typeof hook === "function") {
-    // Older jinsb without always(): same result through a regular hook.
-    installed = !!hook("UIDevice", "userInterfaceIdiom", (self, orig) => 1);
-  }
-  if (installed) {
-    log("DuoPencil ready on iOS " + device.system + " (" + device.model + "): Apple Pencil (USB-C) pairing enabled");
-  } else {
-    log("DuoPencil: could not replace -[UIDevice userInterfaceIdiom]");
-  }
+  log("DuoPencil: could not hook -[UIDevice userInterfaceIdiom]");
 }

@@ -1,0 +1,21 @@
+{
+ "id": "com.martinn000.duopencil",
+ "name": "DuoPencil",
+ "version": "1.0.1",
+ "author": "martinn000",
+ "description": "iPhone Duo only. Lets Apple Pencil (USB-C) pair on iOS 27.1, where Apple only enabled it in iOS 27.2. Runs inside the hidden PencilPairing app.",
+ "section": "Hardware",
+ "only": "duo",
+ "app": "com.apple.pencil.pairing.app",
+ "prefs": [
+  {
+   "kind": "note",
+   "title": "iPhone Duo only, iOS 27.1. Install this tweak, open jinsb's Apps tab, choose com.apple.pencil.pairing.app and tap Inject, then attach or re-attach the Apple Pencil (USB-C). Keep jinsb open in the background. The tweak lasts until PencilPairingAngel is closed or restarted; inject again after a restart."
+  },
+  {
+   "kind": "note",
+   "title": "Needs a jinsb build that can enter arm64e.x1 system apps: see 'DuoPencil' in the README for the app-injection fix."
+  }
+ ],
+ "script": "// DuoPencil for jinsb - lets Apple Pencil (USB-C) pair on the iPhone Duo\n// under iOS 27.1.\n//\n// Apple enabled Apple Pencil (USB-C) (board type B482) on the iPhone Duo with\n// iOS 27.2. On 27.1 the hidden PencilPairing app (PencilPairingAngel,\n// com.apple.pencil.pairing.app) already contains the new pairing flow and the\n// B482 accessory support, but its attach handler has one extra phone check:\n//\n//   if (!PencilPairingFeatureFlags.newPairingFlowEnabled) ignore;\n//   if (accessory.type == B482 && itk_isiPhone()) ignore;   // \"Got an attach, but ignoring due to new b482 not supported\"\n//   ...normal attach handling...\n//\n// The 27.2 iPhone Duo build (24B91020) replaces that second test with\n//\n//   if (accessory.type == B482 && itk_isiPhone() &&\n//       !PencilPairingFeatureFlags.experimentalUSBPencilSupportEnabled) ignore;\n//\n// leaving the same attach handling below it. In 27.1, InputToolKitUI's\n// _itk_isiPhone() only asks whether -[UIDevice userInterfaceIdiom] is\n// UIUserInterfaceIdiomPhone (0). This tweak runs only inside\n// PencilPairingAngel (\"app\" in package.json), so answering\n// UIUserInterfaceIdiomPad (1) there makes _itk_isiPhone() false and the\n// existing 27.1 new-pairing-flow path proceeds exactly as it does on an iPad.\n//\n// This tweak runs only inside PencilPairingAngel (\"app\" in package.json), so\n// only that process sees the iPad idiom; other apps are unaffected. The\n// getter returns NSInteger, so it needs a regular hook: jinsb's always() only\n// accepts a constant 1 for BOOL/char return types (\"which 1 does not fit\").\n\nif (!cls(\"UIDevice\")) {\n  log(\"DuoPencil: UIDevice is not available\");\n} else if (hook(\"UIDevice\", \"userInterfaceIdiom\", (self, orig) => 1)) {\n  log(\"DuoPencil ready on iOS \" + device.system + \" (\" + device.model + \"): Apple Pencil (USB-C) pairing enabled\");\n} else {\n  log(\"DuoPencil: could not hook -[UIDevice userInterfaceIdiom]\");\n}\n"
+}
